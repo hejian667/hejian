@@ -1,0 +1,14 @@
+.git
+.venv
+.runtime
+.env
+.env.local
+**/__pycache__
+**/.data
+**/.pio
+**/node_modules
+**/dist
+firmware/include/secrets.h
+deploy/emqx/certs/*
+!deploy/emqx/certs/.gitkeep
+

@@ -1,0 +1,36 @@
+数据集  atharvaingle/crop-recommendation-dataset
+SHA-256  808e1d84a544647f1ab2fdae04f434b1842692d6be09eee18a5c2d43eb78d77c
+特征顺序  N, P, K, temperature, humidity, ph, rainfall
+模型  随机森林（200 棵树，随机种子 42，scikit-learn 1.8.0）
+分层划分  训练集 1760 条，测试集 440 条
+作物类别  22 种
+测试准确率  99.5455%（438/440）
+
+              precision    recall  f1-score   support
+
+       apple     1.0000    1.0000    1.0000        20
+      banana     1.0000    1.0000    1.0000        20
+   blackgram     1.0000    0.9500    0.9744        20
+    chickpea     1.0000    1.0000    1.0000        20
+     coconut     1.0000    1.0000    1.0000        20
+      coffee     1.0000    1.0000    1.0000        20
+      cotton     1.0000    1.0000    1.0000        20
+      grapes     1.0000    1.0000    1.0000        20
+        jute     0.9524    1.0000    0.9756        20
+ kidneybeans     1.0000    1.0000    1.0000        20
+      lentil     1.0000    1.0000    1.0000        20
+       maize     0.9524    1.0000    0.9756        20
+       mango     1.0000    1.0000    1.0000        20
+   mothbeans     1.0000    1.0000    1.0000        20
+    mungbean     1.0000    1.0000    1.0000        20
+   muskmelon     1.0000    1.0000    1.0000        20
+      orange     1.0000    1.0000    1.0000        20
+      papaya     1.0000    1.0000    1.0000        20
+  pigeonpeas     1.0000    1.0000    1.0000        20
+ pomegranate     1.0000    1.0000    1.0000        20
+        rice     1.0000    0.9500    0.9744        20
+  watermelon     1.0000    1.0000    1.0000        20
+
+    accuracy                         0.9955       440
+   macro avg     0.9957    0.9955    0.9955       440
+weighted avg     0.9957    0.9955    0.9955       440

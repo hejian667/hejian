@@ -1,0 +1,15 @@
+数据来源  合成演示样本
+数据集标识  hejian/synthetic-crop-yield-v1
+数据集 SHA-256  7eace3ad3758918278adddaab04009ee1cf3e46b0bd28887bed938903346004b
+特征顺序  crop, nitrogen, phosphorus, potassium, temperature, humidity, rainfall, pesticide_kg_ha
+目标字段  yield_kg_ha（kg/ha）
+样本数  4320
+交叉验证  5 折（KFold，随机种子 42）
+R²  0.9912 ± 0.0009
+RMSE  668.6 ± 37.8 kg/ha
+各折 R²  [0.9896, 0.9915, 0.9918, 0.992, 0.9912]
+各折 RMSE  [690.5, 691.3, 617.8, 629.5, 713.9] kg/ha
+数值标准化  StandardScaler
+作物编码  OneHotEncoder
+软件版本  scikit-learn 1.8.0，XGBoost 3.2.0
+模型版本  xgb-yield-1.0-7eace3ad37

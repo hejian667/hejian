@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+.runtime/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+backend/.data/
+deploy/emqx/certs/*
+!deploy/emqx/certs/.gitkeep
+frontend/node_modules/
+frontend/dist/
+firmware/.pio/
+firmware/include/secrets.h
+

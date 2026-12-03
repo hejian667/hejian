@@ -1,0 +1,77 @@
+name: hejian-agriculture
+
+services:
+  emqx:
+    image: emqx/emqx-enterprise:6.3.3
+    restart: unless-stopped
+    hostname: emqx.hejian.local
+    environment:
+      EMQX_NODE__NAME: emqx@emqx.hejian.local
+      EMQX_NODE__COOKIE: ${AGRI_EMQX_NODE_COOKIE:?Configure AGRI_EMQX_NODE_COOKIE in .env.local}
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${AGRI_EMQX_DASHBOARD_PASSWORD:?Configure AGRI_EMQX_DASHBOARD_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:1883:1883"
+      - "8883:8883"
+      - "127.0.0.1:18083:18083"
+    volumes:
+      - emqx-data:/opt/emqx/data
+      - emqx-log:/opt/emqx/log
+      - ../.runtime/emqx/base.hocon:/opt/emqx/etc/base.hocon:ro
+      - ../.runtime/emqx/auth-built-in-db-bootstrap.csv:/opt/emqx/etc/hejian/auth-built-in-db-bootstrap.csv:ro
+      - ../.runtime/emqx/acl.conf:/opt/emqx/etc/hejian/acl.conf:ro
+      - ./emqx/certs:/opt/emqx/etc/certs:ro
+    healthcheck:
+      test: ["CMD", "emqx", "ctl", "status"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+
+  influxdb:
+    image: influxdb:2.7.12
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8086:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: ${DOCKER_INFLUXDB_INIT_MODE:-setup}
+      DOCKER_INFLUXDB_INIT_USERNAME: ${DOCKER_INFLUXDB_INIT_USERNAME:-hejian-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${DOCKER_INFLUXDB_INIT_PASSWORD:?Set DOCKER_INFLUXDB_INIT_PASSWORD in .env.local}
+      DOCKER_INFLUXDB_INIT_ORG: ${DOCKER_INFLUXDB_INIT_ORG:-hejian}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${DOCKER_INFLUXDB_INIT_BUCKET:-telemetry}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${DOCKER_INFLUXDB_INIT_ADMIN_TOKEN:?Set DOCKER_INFLUXDB_INIT_ADMIN_TOKEN in .env.local}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    healthcheck:
+      test: ["CMD", "influx", "ping", "--host", "http://localhost:8086"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 25s
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3306:3306"
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-hejian}
+      MYSQL_USER: ${MYSQL_USER:-hejian}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env.local}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env.local}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/01-hejian.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping --host=127.0.0.1 --user=root --password=\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 35s
+
+volumes:
+  emqx-data:
+  emqx-log:
+  influxdb-data:
+  influxdb-config:
+  mysql-data:
