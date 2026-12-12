@@ -250,8 +250,8 @@ TinyML 若只在 ESP32 上离线运行，不新增 HTTP API；若后续需要远
 - 新增 `app/services/yield_model_provider.py` 共享加载既有 XGBoost 实例；新增 `app/services/explain_service.py`、`app/services/optimize_service.py`、`app/api/explain.py`，并在 `backend/app/main.py` 注册 `/api/v2/explain` 和 `/api/v2/optimize`。
 - 新增 `scripts/evaluate_models.py` 和 `scripts/artifacts/` 下的结果 JSON、混淆矩阵及特征重要性图；新增 pytest 覆盖缺参 422、SHAP 排序、差分进化结果和 504 超时。
 - 归因按 `FEATURE_ORDER` 组装输入并复用训练 Pipeline 的预处理器及现有 XGBoost 回归器。优化 bounds 只取自请求，气候字段固定；优化 worker 最长等待 10 秒，路由超时返回 504。
-- `python scripts/evaluate_models.py --fast` 使用 2 折验证已通过。分类输入为本地 Crop Recommendation 数据，产量回归输入为原有合成数据，因此 MAE/R² 不代表实测田间泛化。当前 LightGBM 未安装，在 JSON 标记为 skipped。
-- 当前 fast 评估指标：
+- `python scripts/evaluate_models.py --fast` 使用 2 折验证已通过。该次初始运行没有可导入的 LightGBM，因此当时在 JSON 标记为 skipped。
+- 段 2 初次快速运行的历史指标（2 折；当前展示面板与 JSON 已更新为完整 5 折）：
 
 | 模型 | Accuracy | Weighted F1 | MAE（kg/ha，合成产量数据） | R²（合成产量数据） |
 | --- | ---: | ---: | ---: | ---: |
@@ -261,3 +261,18 @@ TinyML 若只在 ESP32 上离线运行，不新增 HTTP API；若后续需要远
 | MLP | 0.8582 | 0.8535 | 7538.11 | -1.0528 |
 
 - 一次双变量优化实测约 335.6 ms。对应示例文案为“补氮至 84.33 mg/kg、补钾至 181.01 mg/kg，预计增产 +16.55 kg/亩”。该处方仅反映现有合成训练模型在调用方范围内的预测变化，不能作为田间增产保证或农艺剂量依据。
+
+### 2026-12-12 后续优化
+
+- 当前环境已可导入 LightGBM 4.7.0，并完成完整五折评估。作物分类使用 2,200 条本地 Crop Recommendation CSV；产量回归使用 4,320 条合成演示数据，产量指标不代表田间实测泛化。
+- 当前五折指标如下；结果文件保留原有扁平指标，并增加 `classification` 与 `yield_regression` 两个任务分组，分别记录数据来源、样本数和折数。
+
+| 模型 | 分类 Accuracy | 分类 Weighted F1 | 产量 MAE（kg/ha） | 产量 R² |
+| --- | ---: | ---: | ---: | ---: |
+| RandomForest | 0.9959 | 0.9959 | 418.65 | 0.9898 |
+| XGBoost | 0.9959 | 0.9959 | 410.64 | 0.9912 |
+| LightGBM | 0.9923 | 0.9922 | 404.76 | 0.9906 |
+| MLP | 0.9418 | 0.9413 | 7039.37 | -0.8369 |
+
+- 处方优化会将搜索范围限制在该作物训练样本第 10 至第 90 百分位内；当前值超出范围时返回 422。合成模型的推荐文案会明确标注“仅供演示”。
+- 本地问答状态现在区分目标设备和实际设备；NPU 推理失败会尝试 CPU。全仓 pytest 已通过，前端 Vite 生产构建已通过。

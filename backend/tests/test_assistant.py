@@ -177,7 +177,15 @@ def test_legacy_cloud_settings_never_leave_the_local_chat(make_client):
 
 def test_demo_history_photos_and_date_filters_are_account_scoped(make_client):
     with make_client(assistant_mode="demo") as client:
-        assert client.get("/api/assistant/status").json()["data"]["mode"] in {"local", "knowledge"}
+        status = client.get("/api/assistant/status").json()["data"]
+        assert status["mode"] in {"local", "knowledge"}
+        assert isinstance(status["model_ready"], bool)
+        assert isinstance(status["loaded"], bool)
+        assert status["active_device"] in {None, "NPU", "CPU"}
+        if status["loaded"]:
+            assert status["active_device"] in {"NPU", "CPU"}
+        if status["model_ready"]:
+            assert status["requested_device"] in {"NPU", "CPU", "AUTO"}
         assert client.get("/api/assistant/conversations").status_code == 401
         assert client.post("/api/assistant/turns", json={"text": "如何浇水？"}).status_code == 401
         register(client, "grower")
@@ -220,6 +228,29 @@ def test_demo_history_photos_and_date_filters_are_account_scoped(make_client):
         assert client.get(detail_path).status_code == 404
         assert client.get(photo_path).status_code == 404
         assert client.post("/api/assistant/turns", json={"conversation_id": conversation_id, "text": "继续"}).status_code == 404
+
+
+def test_status_reports_knowledge_fallback_after_local_runtime_failure(make_client, monkeypatch):
+    from backend.app import assistant_routes
+
+    monkeypatch.setattr(assistant_routes.local_llm_service, "status", lambda: {
+        "ready": True,
+        "loaded": False,
+        "model": "Qwen2.5-1.5B-Instruct INT4",
+        "device": "待首次推理验证",
+        "requested_device": "NPU",
+        "active_device": None,
+        "fallback_reason": "本地模型未能在目标设备或 CPU 上加载",
+    })
+    with make_client() as client:
+        status = client.get("/api/assistant/status").json()["data"]
+
+    assert status["mode"] == "knowledge"
+    assert status["model_ready"] is True
+    assert status["loaded"] is False
+    assert status["requested_device"] == "NPU"
+    assert status["active_device"] is None
+    assert status["fallback_reason"]
 
 
 def test_upload_and_field_validation(make_client):

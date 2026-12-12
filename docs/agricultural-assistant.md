@@ -14,7 +14,7 @@
 
 索引脚本从 `backend/app/agricultural_knowledge.py` 读取原始知识条目。模型下载到 `models/qwen2.5-1.5b-instruct-int4-ov/`，模型权重和索引目录均被 Git 忽略。准备完成后，断网也可使用问答；转移到另一台电脑时需一并准备模型、索引和 embedding 缓存。
 
-`LOCAL_LLM_DEVICE` 默认为 `NPU`，也可在 `.env.local` 设为 `CPU` 或 `AUTO`。运行问答时首次加载模型会进行设备编译，之后复用进程内模型实例。`GET /api/assistant/status` 返回本地模型是否就绪及目标设备；只有本地模型缺失或加载失败时，状态显示为「本地知识库回退」。
+`LOCAL_LLM_DEVICE` 默认为 `NPU`，也可在 `.env.local` 设为 `CPU` 或 `AUTO`。运行问答时首次加载模型会进行设备编译，之后复用进程内模型实例。`GET /api/assistant/status` 区分模型文件是否就绪、请求设备和实际运行设备。首次提问前会显示目标设备；模型完成推理后才显示 NPU 或 CPU。NPU 加载或推理失败时会重试 CPU，并显示回退状态；本地模型不可用时显示「本地知识库回退」。
 
 ## 知识库回答方式
 

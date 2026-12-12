@@ -173,6 +173,11 @@ class TurnResult(BaseModel):
 class AssistantStatus(BaseModel):
     mode: ReplyMode
     model: str | None
+    model_ready: bool = False
+    loaded: bool = False
+    requested_device: str | None = None
+    active_device: str | None = None
+    fallback_reason: str | None = None
 
 
 class AssistantConnectionOptions(BaseModel):

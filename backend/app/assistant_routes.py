@@ -197,9 +197,15 @@ def _history(db: Session, conversation_id: str, turn: AssistantExchange) -> list
 @router.get("/status", response_model=ApiResponse[AssistantStatus])
 def assistant_status():
     model = local_llm_service.status()
+    runtime_failed = bool(model["fallback_reason"]) and not bool(model["loaded"])
     return ApiResponse(data=AssistantStatus(
-        mode="local" if model["ready"] else "knowledge",
-        model=f"{model['model']} · {model['device']}" if model["ready"] else None,
+        mode="local" if model["ready"] and not runtime_failed else "knowledge",
+        model=model["model"] if model["ready"] else None,
+        model_ready=bool(model["ready"]),
+        loaded=bool(model["loaded"]),
+        requested_device=model["requested_device"],
+        active_device=model["active_device"],
+        fallback_reason=model["fallback_reason"],
     ))
 
 

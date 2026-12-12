@@ -16,9 +16,17 @@ const user = computed(() => workspace.profile?.user)
 const predictionId = computed(() => route.path === '/assistant' && typeof route.query.prediction === 'string'
   ? route.query.prediction : '')
 const status = shallowRef(null)
-const statusLabels = { local: '本地小模型', knowledge: '本地知识库回退' }
-const replyLabels = { local: '本地模型回答', demo: '演示回复', cloud: '旧版云端回复', knowledge: '本地知识库回答', unavailable: '服务提示' }
 const answerMode = ref(localStorage.getItem('hejian-assistant-answer-mode') === 'offline' ? 'offline' : 'auto')
+const assistantStatusLabel = computed(() => {
+  if (answerMode.value === 'offline') return '本地知识库'
+  if (status.value?.mode !== 'local') return '本地知识库回退'
+  if (status.value.active_device) {
+    return `本地小模型 · ${status.value.active_device}${status.value.fallback_reason ? '（已回退）' : ''}`
+  }
+  return `本地模型待验证 · 目标 ${status.value.requested_device || 'AUTO'}`
+})
+const assistantStatusTitle = computed(() => status.value?.fallback_reason || status.value?.model || '')
+const replyLabels = { local: '本地模型回答', demo: '演示回复', cloud: '旧版云端回复', knowledge: '本地知识库回答', unavailable: '服务提示' }
 const starters = [
   { icon: Droplets, label: '水肥管理', question: '结合当前地块资料，怎么安排灌溉和追肥？' },
   { icon: CloudSun, label: '高温应对', question: '未来几天持续高温，田间应该怎么管理？' },
@@ -270,8 +278,8 @@ onUnmounted(() => {
       </div>
       <span v-if="status || answerMode === 'offline'" class="assistant-status"
         :data-mode="answerMode === 'offline' ? 'offline' : status?.mode"
-        :title="answerMode === 'auto' ? (status?.model || '') : ''">
-        <i class="status-dot"></i>{{ answerMode === 'offline' ? '本地知识库' : statusLabels[status?.mode] }}
+        :title="answerMode === 'auto' ? assistantStatusTitle : ''">
+        <i class="status-dot"></i>{{ assistantStatusLabel }}
       </span>
     </header>
 

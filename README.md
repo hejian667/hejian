@@ -300,7 +300,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 .\.venv\Scripts\python.exe -m backend.scripts.train_crop_yield --demo
 ```
 
-训练脚本用打乱顺序的五折 `KFold`（随机种子 42）评估完整 Pipeline，每折只用该折的训练部分拟合 `StandardScaler`、`OneHotEncoder` 和 XGBoost。终端和同目录的 `_report.txt` 给出每折 R²、RMSE、平均值与标准差。评估结束后，脚本用全量数据重新拟合，并以 joblib 保存 Pipeline 与指标。随附演示模型的五折均值为 **R² 0.9912、RMSE 668.6 kg/ha**，来自 4,320 条合成样本。 [演示训练报告](backend/models/crop_yield_report.txt)
+训练脚本用打乱顺序的五折 `KFold`（随机种子 42）评估完整 Pipeline，每折只用该折的训练部分拟合 `StandardScaler`、`OneHotEncoder` 和 XGBoost。终端和同目录的 `_report.txt` 给出每折 R²、RMSE、平均值与标准差。评估结束后，脚本用全量数据重新拟合，并以 joblib 保存 Pipeline 与指标。随附演示模型的五折均值为 **R² 0.9912、RMSE 668.6 kg/ha**，来自 4,320 条合成样本。正式采集和划分实测数据时参照[田间产量数据准备说明](docs/field-yield-data.md)。[演示训练报告](backend/models/crop_yield_report.txt)
 
 后端默认加载 `backend/models/crop_yield.pkl`，可用 `AGRI_YIELD_MODEL_PATH` 指定本地可信模型路径。设置 `AGRI_MODEL_CSV` 时，后端启动后使用该 CSV 重新训练的模型。`GET /api/model` 返回五折完整指标，预测响应和历史快照保存五折均值。用实测数据部署时，可再按地块和种植季做独立验证。
 
@@ -348,11 +348,11 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 | `GET` | `/api/monitor?mode=auto&hours=6` | 获取大屏实时快照和聚合趋势。 |
 | WebSocket | `/api/monitor/stream?mode=auto&hours=6` | 推送监测快照，包含实际模式、采样和当前告警。 |
 
-`POST /api/v2/explain` 接收 `{"features": {...}}`，字段须完整符合产量模型现有输入 schema。SHAP 按 `FEATURE_ORDER` 和已加载 XGBoost Pipeline 计算。`POST /api/v2/optimize` 接收 `features`、`controllable` 和由调用方提供的 `bounds`，例如 `{"features":{"crop":"rice","nitrogen":90,"phosphorus":45,"potassium":150,"temperature":27,"humidity":80,"rainfall":1050,"pesticide_kg_ha":0.25},"controllable":["nitrogen","potassium"],"bounds":{"nitrogen":[60,120],"potassium":[100,200]}}`。气温、湿度、降雨等非优化字段保持请求中的值；模型增量是预测关联，不构成田间增产保证。离线交叉验证可运行 `python scripts/evaluate_models.py --fast`；结果 JSON、分类混淆矩阵和特征重要性图写入 `scripts/artifacts/`。产量评估使用明确标注的合成样本。
+`POST /api/v2/explain` 接收 `{"features": {...}}`，字段须完整符合产量模型现有输入 schema。SHAP 按 `FEATURE_ORDER` 和已加载 XGBoost Pipeline 计算。`POST /api/v2/optimize` 接收 `features`、`controllable` 和由调用方提供的 `bounds`，例如 `{"features":{"crop":"rice","nitrogen":90,"phosphorus":45,"potassium":150,"temperature":27,"humidity":80,"rainfall":1050,"pesticide_kg_ha":0.25},"controllable":["nitrogen","potassium"],"bounds":{"nitrogen":[60,120],"potassium":[100,200]}}`。气温、湿度、降雨等非优化字段保持请求中的值。搜索区间会限制在该作物训练样本第 10 至第 90 百分位内；当前养分值超出该范围时拒绝给出处方，避免在训练数据支持不足时外推。模型增量是预测关联，不构成田间增产保证；合成数据模型只用于演示。离线交叉验证可运行 `python scripts/evaluate_models.py`；分类与产量回归指标分开展示，结果 JSON、分类混淆矩阵和特征重要性图写入 `scripts/artifacts/`。产量回归指标明确标注为合成样本结果。
 
 ### 本地知识检索与问答
 
-先运行 `python scripts/build_index.py`。脚本复用 `backend/app/agricultural_knowledge.py` 的原始条目，将 512 维中文向量、文档和 BM25 索引写入 `data/index/`。首次构建下载 CPU 版 `BAAI/bge-small-zh-v1.5` 到 `data/cache/fastembed/`，后续构建复用缓存；服务推理仅允许加载本地缓存。两个目录均已加入 Git 忽略规则。迁移离线演示设备时应同时携带索引和模型缓存。知识库更新后重新运行构建脚本。
+先运行 `python scripts/build_index.py`。脚本复用 `backend/app/agricultural_knowledge.py` 的原始条目，将 512 维中文向量、文档和 BM25 索引写入 `data/index/`。首次构建下载 CPU 版 `BAAI/bge-small-zh-v1.5` 到 `data/cache/fastembed/`，后续构建复用缓存；服务推理仅允许加载本地缓存。两个目录均已加入 Git 忽略规则。迁移离线演示设备时应同时携带索引和模型缓存。知识库更新后重新运行构建脚本；运行 `python scripts/evaluate_rag.py` 可检查一组本地问题的 Recall@5，报告写入 `scripts/artifacts/rag_recall.json`。
 
 `POST /api/v2/rag/search` 接收 `{"query":"叶子发黄起黑斑","top_k":5}`。返回数组中的每项为 `id/title/content/score/source`，`source` 是 `vector`、`bm25` 或 `both`。向量和 BM25 分别最多召回 20 条，融合使用从 1 开始的排名及 `RRF k=60`；没有词项证据的 BM25 零分项不参与投票。没有 BM25 命中且向量最高余弦相似度低于 0.35 时返回空数组。`GET /api/knowledge?q=...` 使用相同检索，保留原 `code/message/data.items` 和官方来源字段；空查询仍列出全部条目。首次部署尚未构建索引时，旧接口暂用原检索，v2 搜索返回说明构建步骤的 `503`。
 
@@ -364,7 +364,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 .\.venv\Scripts\python.exe scripts\download_local_llm.py
 ```
 
-模型与索引只在准备阶段下载或构建。运行时使用本地向量、BM25 和模型文件，不请求外部模型 API。知识库作为实时可检索资料使用，更新条目后重建索引即可，无需重新训练模型权重。模型缺失或 NPU 推理失败时回退到 CPU；模型与运行时都不可用时直接显示本地检索模板。`LOCAL_LLM_DEVICE` 支持 `NPU`、`CPU`、`AUTO`，默认 `NPU`。
+模型与索引只在准备阶段下载或构建。运行时使用本地向量、BM25 和模型文件，不请求外部模型 API。知识库作为实时可检索资料使用，更新条目后重建索引即可，无需重新训练模型权重。NPU 加载或推理失败时回退到 CPU；模型与运行时都不可用时直接显示本地检索模板。`GET /api/assistant/status` 分开展示目标设备和完成首次推理后的实际设备。`LOCAL_LLM_DEVICE` 支持 `NPU`、`CPU`、`AUTO`，默认 `NPU`。
 
 验证命令为 `pytest tests/test_rag.py -v`。测试覆盖本地知识召回、模型缺失回退、旧知识接口兼容以及助手问答不访问外部网络。
 

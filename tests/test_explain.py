@@ -86,14 +86,32 @@ def test_optimize_runs(client):
         json={
             "features": features,
             "controllable": ["nitrogen"],
-            "bounds": {"nitrogen": [low, high]},
+            "bounds": {"nitrogen": [0, 1999]},
         },
     )
     assert response.status_code == 200, response.text
     result = response.json()
     assert isinstance(result["delta_yield"], float)
     assert result["recommendation"]
+    assert low <= result["optimized"]["params"]["nitrogen"] <= high
+    assert "限制在该作物训练样本常见范围" in result["recommendation"]
+    assert "合成演示数据" in result["recommendation"]
     assert set(result) == {"current", "optimized", "delta_yield", "recommendation"}
+
+
+def test_optimize_rejects_current_value_outside_training_support(client):
+    test_client, features, _ranges = client
+    features = {**features, "nitrogen": 1999}
+    response = test_client.post(
+        "/api/v2/optimize",
+        json={
+            "features": features,
+            "controllable": ["nitrogen"],
+            "bounds": {"nitrogen": [0, 1999]},
+        },
+    )
+    assert response.status_code == 422
+    assert "训练样本常见范围" in response.json()["message"]
 
 
 def test_optimize_timeout_returns_504(client, monkeypatch):

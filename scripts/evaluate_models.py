@@ -237,9 +237,12 @@ def evaluate(
             "backend.app.model.synthetic_recommendation_rows()（本地确定性合成数据，"
             "仅用于离线脚本演示）"
         )
+    if recommendation_csv.is_file():
+        classification_source = "本地 Crop Recommendation CSV（项目训练数据）"
     raw_yield_x, yield_y, _yield_digest = synthetic_dataset()
     yield_x = np.asarray(raw_yield_x, dtype=object)
     yield_strata = yield_x[:, 0].astype(str)
+    yield_source = "合成产量演示数据；指标不代表田间实测泛化"
 
     results = {}
     for name in ("RandomForest", "XGBoost", "LightGBM", "MLP"):
@@ -249,19 +252,46 @@ def evaluate(
         yield_metrics, yield_skipped = _regression_cv(
             name, yield_x, yield_y, yield_strata, split_count,
         )
-        if skipped or yield_skipped:
-            results[name] = {
+        classification_result = (
+            {"status": "skipped", "reason": skipped}
+            if class_metrics is None
+            else {**class_metrics, "status": "ok"}
+        )
+        classification_result.update({
+            "source": classification_source,
+            "rows": int(len(classification_y)),
+            "folds": split_count,
+        })
+        regression_result = (
+            {"status": "skipped", "reason": yield_skipped}
+            if yield_metrics is None
+            else {**yield_metrics, "status": "ok"}
+        )
+        regression_result.update({
+            "source": yield_source,
+            "rows": int(len(yield_y)),
+            "folds": split_count,
+        })
+
+        # Keep the original flat metrics for existing consumers while exposing
+        # the two independent tasks and their data sources to the UI.
+        results[name] = {
+            **(class_metrics or {}),
+            **(yield_metrics or {}),
+            "classification": classification_result,
+            "yield_regression": regression_result,
+        }
+        if class_metrics is None and yield_metrics is None:
+            results[name].update({
                 "status": "skipped",
                 "reason": skipped or yield_skipped,
-            }
-            continue
-        results[name] = {**class_metrics, **yield_metrics}
+            })
 
     output = ARTIFACTS / "results.json"
     # ASCII escapes keep the artifact readable through Windows' locale-default open().
     output.write_text(json.dumps(results, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
     print(f"分类数据：{classification_source}")
-    print(f"产量数据：现有 synthetic_dataset()，{len(yield_y)} 条；结果不代表田间实测")
+    print(f"产量数据：{yield_source}，{len(yield_y)} 条")
     print(f"分层折数：{split_count}")
     print(json.dumps(results, ensure_ascii=False, indent=2))
     print(f"评估结果与图表已写入：{ARTIFACTS}")

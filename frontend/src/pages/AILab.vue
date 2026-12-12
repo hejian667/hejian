@@ -18,6 +18,7 @@ import {
 import modelResults from '../../../scripts/artifacts/results.json'
 import randomForestMatrix from '../../../scripts/artifacts/randomforest_confusion_matrix.png?url'
 import xgboostMatrix from '../../../scripts/artifacts/xgboost_confusion_matrix.png?url'
+import lightgbmMatrix from '../../../scripts/artifacts/lightgbm_confusion_matrix.png?url'
 import mlpMatrix from '../../../scripts/artifacts/mlp_confusion_matrix.png?url'
 import placeholderImage from '../assets/assistant-tomato-early-blight-preview.jpg'
 import { api, cropName, yieldPerMu } from '../data'
@@ -27,17 +28,29 @@ use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipC
 const evaluationModels = [
   { name: 'RandomForest', label: '随机森林', image: randomForestMatrix },
   { name: 'XGBoost', label: 'XGBoost', image: xgboostMatrix },
+  { name: 'LightGBM', label: 'LightGBM', image: lightgbmMatrix },
   { name: 'MLP', label: 'MLP', image: mlpMatrix },
 ]
 const evaluationRows = computed(() => Object.entries(modelResults).map(([name, metrics]) => ({
   name,
   label: evaluationModels.find((item) => item.name === name)?.label ?? name,
-  status: metrics.status === 'skipped' ? metrics.reason : '',
-  accuracy: metrics.accuracy,
-  f1: metrics.f1_weighted,
-  mae: metrics.mae,
-  r2: metrics.r2,
+  classification: metrics.classification ?? {
+    accuracy: metrics.accuracy,
+    f1_weighted: metrics.f1_weighted,
+    status: metrics.status,
+    reason: metrics.reason,
+  },
+  yieldRegression: metrics.yield_regression ?? {
+    mae: metrics.mae,
+    r2: metrics.r2,
+    status: metrics.status,
+    reason: metrics.reason,
+  },
 })))
+const classificationSource = computed(() => evaluationRows.value.find((row) => row.classification.source)
+  ?.classification.source ?? '未记录')
+const yieldRegressionSource = computed(() => evaluationRows.value.find((row) => row.yieldRegression.source)
+  ?.yieldRegression.source ?? '未记录')
 const diseaseInput = ref()
 const selectedFile = ref(null)
 const originalUrl = ref('')
@@ -611,8 +624,9 @@ onUnmounted(() => {
           <p v-if="diseaseError" class="form-error" role="alert">{{ diseaseError }}</p>
           <p v-else-if="diagnosis" class="diagnosis-summary">
             初步识别 <strong>{{ topLabel }}</strong>
-            <span class="severity-badge" :class="severityClass">{{ diagnosis.severity }}等级</span>
-            · 病斑关注占比 {{ (diagnosis.lesion_ratio * 100).toFixed(1) }}%
+            <span class="severity-badge" :class="severityClass">关注热区参考：{{ diagnosis.severity }}</span>
+            · Grad-CAM 热区占比 {{ (diagnosis.lesion_ratio * 100).toFixed(1) }}%
+            <small class="diagnosis-limitation">热力图反映模型关注区域，不代表真实病斑面积或田间发病程度，请结合现场观察。</small>
           </p>
           <div v-else class="diagnosis-summary muted-summary">诊断结果将在此显示。</div>
         </article>
@@ -718,28 +732,46 @@ onUnmounted(() => {
         <div class="lab-title-icon"><Activity :size="19" /></div>
         <div><h2 id="evaluation-title">模型评估</h2><p>静态交叉验证结果 · 读取 scripts/artifacts 生成文件</p></div>
       </div>
-      <p class="result-note">accuracy、F1 为作物分类指标；MAE、R² 为产量回归指标。展示已有结果，不会在浏览器启动训练。</p>
+      <p class="result-note">分类数据：{{ classificationSource }}。展示已有结果，不会在浏览器启动训练。</p>
+      <h3 class="evaluation-subtitle">作物分类</h3>
       <div class="table-scroll evaluation-table">
         <table>
-          <thead><tr><th>模型</th><th>Accuracy</th><th>F1 weighted</th><th>MAE</th><th>R²</th></tr></thead>
+          <thead><tr><th>模型</th><th>Accuracy</th><th>F1 weighted</th></tr></thead>
           <tbody>
             <tr v-for="row in evaluationRows" :key="row.name">
               <td>{{ row.label }}</td>
-              <td>{{ row.status || row.accuracy == null ? '—' : `${(row.accuracy * 100).toFixed(2)}%` }}</td>
-              <td>{{ row.status || row.f1 == null ? '—' : `${(row.f1 * 100).toFixed(2)}%` }}</td>
-              <td>{{ row.status || row.mae == null ? '—' : row.mae.toFixed(2) }}</td>
-              <td>{{ row.status || row.r2 == null ? '—' : row.r2.toFixed(4) }}</td>
+              <td v-if="row.classification.status === 'skipped'" colspan="2">跳过：{{ row.classification.reason }}</td>
+              <template v-else>
+                <td>{{ row.classification.accuracy == null ? '—' : `${(row.classification.accuracy * 100).toFixed(2)}%` }}</td>
+                <td>{{ row.classification.f1_weighted == null ? '—' : `${(row.classification.f1_weighted * 100).toFixed(2)}%` }}</td>
+              </template>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="result-note">产量数据：{{ yieldRegressionSource }}。</p>
+      <h3 class="evaluation-subtitle">单位面积产量回归</h3>
+      <div class="table-scroll evaluation-table">
+        <table>
+          <thead><tr><th>模型</th><th>MAE（kg/ha）</th><th>R²</th></tr></thead>
+          <tbody>
+            <tr v-for="row in evaluationRows" :key="row.name">
+              <td>{{ row.label }}</td>
+              <td v-if="row.yieldRegression.status === 'skipped'" colspan="2">跳过：{{ row.yieldRegression.reason }}</td>
+              <template v-else>
+                <td>{{ row.yieldRegression.mae == null ? '—' : row.yieldRegression.mae.toFixed(2) }}</td>
+                <td>{{ row.yieldRegression.r2 == null ? '—' : row.yieldRegression.r2.toFixed(4) }}</td>
+              </template>
             </tr>
           </tbody>
         </table>
       </div>
       <div class="matrix-grid">
         <figure v-for="model in evaluationModels" :key="model.name" class="matrix-card">
-          <figcaption>{{ model.label }} · 混淆矩阵</figcaption>
+          <figcaption>{{ model.label }} · 作物分类混淆矩阵</figcaption>
           <img :src="model.image" :alt="`${model.label} 交叉验证混淆矩阵`">
         </figure>
       </div>
-      <p v-if="evaluationRows.some((row) => row.status)" class="result-note">LightGBM：{{ evaluationRows.find((row) => row.name === 'LightGBM')?.status }}</p>
     </section>
 
     <section class="panel lab-section" aria-labelledby="timeseries-title">
@@ -817,6 +849,7 @@ onUnmounted(() => {
 .disease-actions, .panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 10px; }
 .diagnosis-summary { min-height: 38px; margin-top: 9px; color: #526c59; font-size: 11px; line-height: 1.6; }
 .diagnosis-summary strong { color: #315a40; }
+.diagnosis-limitation { display: block; margin-top: 4px; color: #78877e; font-size: 10px; line-height: 1.5; }
 .muted-summary { color: #78877e; }
 .severity-badge { display: inline-flex; margin-inline: 4px; padding: 2px 7px; border-radius: 99px; font-weight: 750; }
 .severity-light { color: #35684a; background: #e8f3e8; }
@@ -874,7 +907,8 @@ onUnmounted(() => {
 .compact-empty { min-height: 152px; margin-top: 18px; }
 .evaluation-table { margin-top: 12px; }
 .evaluation-table table { min-width: 560px; }
-.matrix-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.evaluation-subtitle { margin-top: 13px; color: #395644; font-size: 12px; font-weight: 760; }
+.matrix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .matrix-card { min-width: 0; margin: 0; padding: 9px; border: 1px solid #e8eee7; border-radius: 8px; background: #fafcf9; }
 .matrix-card figcaption { margin-bottom: 7px; color: #526b59; font-size: 10px; font-weight: 710; }
 .matrix-card img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: #fff; }

@@ -1,0 +1,76 @@
+{
+  "metric": "recall_at_5",
+  "recall_at_5": 1.0,
+  "required_minimum": 0.75,
+  "case_count": 4,
+  "cases": [
+    {
+      "query": "叶子发黄起黑斑",
+      "expected_ids": [
+        "tomato-early-blight"
+      ],
+      "retrieved_ids": [
+        "tomato-early-blight",
+        "greenhouse-humidity",
+        "vegetable-green-control",
+        "rice-sheath-blight",
+        "vegetable-heavy-rain"
+      ],
+      "hit": true,
+      "matched_ids": [
+        "tomato-early-blight"
+      ]
+    },
+    {
+      "query": "水稻返青后应该怎么灌水",
+      "expected_ids": [
+        "rice-irrigation"
+      ],
+      "retrieved_ids": [
+        "wheat-spring-management",
+        "rice-fertilizer",
+        "rice-irrigation",
+        "rice-sheath-blight",
+        "water-fertilizer"
+      ],
+      "hit": true,
+      "matched_ids": [
+        "rice-irrigation"
+      ]
+    },
+    {
+      "query": "温室番茄湿度大如何减少病害",
+      "expected_ids": [
+        "greenhouse-humidity"
+      ],
+      "retrieved_ids": [
+        "greenhouse-humidity",
+        "tomato-early-blight",
+        "vegetable-heat",
+        "vegetable-green-control",
+        "potato-planting"
+      ],
+      "hit": true,
+      "matched_ids": [
+        "greenhouse-humidity"
+      ]
+    },
+    {
+      "query": "土壤氮磷钾怎么按测土结果施肥",
+      "expected_ids": [
+        "soil-testing"
+      ],
+      "retrieved_ids": [
+        "soil-testing",
+        "rice-fertilizer",
+        "corn-fertilizer",
+        "soy-fertilizer",
+        "potato-planting"
+      ],
+      "hit": true,
+      "matched_ids": [
+        "soil-testing"
+      ]
+    }
+  ]
+}

@@ -84,6 +84,55 @@ def _feature_label(name: str) -> tuple[str, str]:
     return f"调整{label}至", unit
 
 
+def _constrain_to_training_support(
+    selected: list[str],
+    bounds: list[tuple[float, float]],
+    current: dict,
+    model: Any,
+) -> tuple[list[tuple[float, float]], bool]:
+    """Keep recipe search within the model's recorded common training ranges."""
+    info = getattr(model, "info", None)
+    if not isinstance(info, dict):
+        return bounds, False
+
+    ranges_by_crop = info.get("training_ranges_by_crop")
+    if not isinstance(ranges_by_crop, dict):
+        raise ValueError("模型缺少训练范围元数据，无法安全执行处方优化")
+    crop_ranges = ranges_by_crop.get(current["crop"]) if isinstance(ranges_by_crop, dict) else None
+    if not isinstance(crop_ranges, dict):
+        raise ValueError(f"模型缺少 {current['crop']} 的训练范围，无法安全执行处方优化")
+
+    constrained = []
+    changed = False
+    for name, (requested_low, requested_high) in zip(selected, bounds):
+        support = crop_ranges.get(name)
+        if not isinstance(support, (list, tuple)) or len(support) != 2:
+            raise ValueError(f"模型缺少 {name} 的训练范围，无法安全执行处方优化")
+        try:
+            support_low, support_high = map(float, support)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"模型记录的 {name} 训练范围无效，无法执行处方优化") from error
+        current_value = float(current[name])
+        if not (math.isfinite(support_low) and math.isfinite(support_high) and support_low < support_high):
+            raise ValueError(f"模型记录的 {name} 训练范围无效，无法执行处方优化")
+        if not support_low <= current_value <= support_high:
+            raise ValueError(
+                f"当前 {name}={current_value:g} 超出该作物训练样本常见范围 "
+                f"{support_low:.2f}–{support_high:.2f}，为避免外推请先复测或更换适用模型"
+            )
+
+        effective_low = max(requested_low, support_low)
+        effective_high = min(requested_high, support_high)
+        if effective_low >= effective_high:
+            raise ValueError(
+                f"bounds[{name}] 与该作物训练样本常见范围 "
+                f"{support_low:.2f}–{support_high:.2f} 无交集"
+            )
+        constrained.append((effective_low, effective_high))
+        changed |= (effective_low, effective_high) != (requested_low, requested_high)
+    return constrained, changed
+
+
 def optimize(
     current_features: dict,
     controllable: list[str],
@@ -95,6 +144,9 @@ def optimize(
     """Maximize the loaded XGBoost yield estimate inside caller-provided bounds."""
     selected, parsed_bounds, current = _validate_search(current_features, controllable, bounds)
     yield_model = get_yield_model(model)
+    parsed_bounds, constrained_to_support = _constrain_to_training_support(
+        selected, parsed_bounds, current, yield_model,
+    )
     current_inputs = YieldInputs.model_validate(current)
     current_yield = float(yield_model.predict(current_inputs))
 
@@ -135,11 +187,19 @@ def optimize(
         if delta_per_mu >= 0
         else f"模型预测变化 {delta_per_mu:.2f} kg/亩"
     )
+    model_info = getattr(yield_model, "info", None)
+    data_origin = model_info.get("data_origin") if isinstance(model_info, dict) else None
+    if data_origin == "synthetic":
+        caveat = "当前模型使用合成演示数据，结果仅供演示，不作为实际施肥建议。"
+    else:
+        caveat = "产量变化为模型估计，请结合测土结果和当地农艺指导核定。"
+    if constrained_to_support:
+        caveat = f"搜索区间已限制在该作物训练样本常见范围内；{caveat}"
     return {
         "current": {"yield": current_yield, "params": {name: current[name] for name in selected}},
         "optimized": {"yield": optimized_yield, "params": optimized_params},
         "delta_yield": float(delta_yield),
-        "recommendation": f"{'、'.join(actions)}，{change}",
+        "recommendation": f"{'、'.join(actions)}，{change}。{caveat}",
     }
 
 

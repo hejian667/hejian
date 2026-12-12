@@ -1,24 +1,90 @@
 {
   "RandomForest": {
-    "accuracy": 0.9954545454545454,
-    "f1_weighted": 0.9954524531352509,
-    "mae": 436.1036015822143,
-    "r2": 0.9890369664874923
+    "accuracy": 0.9959090909090909,
+    "f1_weighted": 0.9959014028333669,
+    "mae": 418.6494334779942,
+    "r2": 0.9898496082201239,
+    "classification": {
+      "accuracy": 0.9959090909090909,
+      "f1_weighted": 0.9959014028333669,
+      "status": "ok",
+      "source": "\u672c\u5730 Crop Recommendation CSV\uff08\u9879\u76ee\u8bad\u7ec3\u6570\u636e\uff09",
+      "rows": 2200,
+      "folds": 5
+    },
+    "yield_regression": {
+      "mae": 418.6494334779942,
+      "r2": 0.9898496082201239,
+      "status": "ok",
+      "source": "\u5408\u6210\u4ea7\u91cf\u6f14\u793a\u6570\u636e\uff1b\u6307\u6807\u4e0d\u4ee3\u8868\u7530\u95f4\u5b9e\u6d4b\u6cdb\u5316",
+      "rows": 4320,
+      "folds": 5
+    }
   },
   "XGBoost": {
-    "accuracy": 0.9836363636363636,
-    "f1_weighted": 0.9835721283482655,
-    "mae": 424.1936273167746,
-    "r2": 0.9906044386252337
+    "accuracy": 0.9959090909090909,
+    "f1_weighted": 0.9958948325957312,
+    "mae": 410.63920071294353,
+    "r2": 0.9912014949440785,
+    "classification": {
+      "accuracy": 0.9959090909090909,
+      "f1_weighted": 0.9958948325957312,
+      "status": "ok",
+      "source": "\u672c\u5730 Crop Recommendation CSV\uff08\u9879\u76ee\u8bad\u7ec3\u6570\u636e\uff09",
+      "rows": 2200,
+      "folds": 5
+    },
+    "yield_regression": {
+      "mae": 410.63920071294353,
+      "r2": 0.9912014949440785,
+      "status": "ok",
+      "source": "\u5408\u6210\u4ea7\u91cf\u6f14\u793a\u6570\u636e\uff1b\u6307\u6807\u4e0d\u4ee3\u8868\u7530\u95f4\u5b9e\u6d4b\u6cdb\u5316",
+      "rows": 4320,
+      "folds": 5
+    }
   },
   "LightGBM": {
-    "status": "skipped",
-    "reason": "\u672a\u5b89\u88c5 LightGBM\uff1b\u8df3\u8fc7\u8be5\u6a21\u578b"
+    "accuracy": 0.9922727272727272,
+    "f1_weighted": 0.9922397961358168,
+    "mae": 404.75957247436594,
+    "r2": 0.9906325653719437,
+    "classification": {
+      "accuracy": 0.9922727272727272,
+      "f1_weighted": 0.9922397961358168,
+      "status": "ok",
+      "source": "\u672c\u5730 Crop Recommendation CSV\uff08\u9879\u76ee\u8bad\u7ec3\u6570\u636e\uff09",
+      "rows": 2200,
+      "folds": 5
+    },
+    "yield_regression": {
+      "mae": 404.75957247436594,
+      "r2": 0.9906325653719437,
+      "status": "ok",
+      "source": "\u5408\u6210\u4ea7\u91cf\u6f14\u793a\u6570\u636e\uff1b\u6307\u6807\u4e0d\u4ee3\u8868\u7530\u95f4\u5b9e\u6d4b\u6cdb\u5316",
+      "rows": 4320,
+      "folds": 5
+    }
   },
   "MLP": {
-    "accuracy": 0.8581818181818182,
-    "f1_weighted": 0.8534742016488406,
-    "mae": 7538.112146498693,
-    "r2": -1.0528137857764088
+    "accuracy": 0.9418181818181818,
+    "f1_weighted": 0.9412675042527919,
+    "mae": 7039.372838099077,
+    "r2": -0.8369151069602678,
+    "classification": {
+      "accuracy": 0.9418181818181818,
+      "f1_weighted": 0.9412675042527919,
+      "status": "ok",
+      "source": "\u672c\u5730 Crop Recommendation CSV\uff08\u9879\u76ee\u8bad\u7ec3\u6570\u636e\uff09",
+      "rows": 2200,
+      "folds": 5
+    },
+    "yield_regression": {
+      "mae": 7039.372838099077,
+      "r2": -0.8369151069602678,
+      "status": "ok",
+      "source": "\u5408\u6210\u4ea7\u91cf\u6f14\u793a\u6570\u636e\uff1b\u6307\u6807\u4e0d\u4ee3\u8868\u7530\u95f4\u5b9e\u6d4b\u6cdb\u5316",
+      "rows": 4320,
+      "folds": 5
+    }
   }
 }
