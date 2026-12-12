@@ -5,7 +5,6 @@ import {
   ChevronLeft, ChevronRight, CloudSun, Droplets, History, ImagePlus, MapPin, Plus, Send, Sprout, X,
 } from '@lucide/vue'
 import sampleUrl from '../assets/assistant-tomato-early-blight-preview.jpg'
-import AssistantApiConnection from '../components/AssistantApiConnection.vue'
 import AssistantFieldEditor from '../components/AssistantFieldEditor.vue'
 import DiagnosisCard from '../components/DiagnosisCard.vue'
 import KnowledgeSources from '../components/KnowledgeSources.vue'
@@ -17,8 +16,8 @@ const user = computed(() => workspace.profile?.user)
 const predictionId = computed(() => route.path === '/assistant' && typeof route.query.prediction === 'string'
   ? route.query.prediction : '')
 const status = shallowRef(null)
-const statusLabels = { demo: '离线演示', cloud: '云端模型', unavailable: '云端配置待完成' }
-const replyLabels = { demo: '演示回复', cloud: '云端回复', knowledge: '知识库回复', unavailable: '服务提示' }
+const statusLabels = { local: '本地小模型', knowledge: '本地知识库回退' }
+const replyLabels = { local: '本地模型回答', demo: '演示回复', cloud: '旧版云端回复', knowledge: '本地知识库回答', unavailable: '服务提示' }
 const answerMode = ref(localStorage.getItem('hejian-assistant-answer-mode') === 'offline' ? 'offline' : 'auto')
 const starters = [
   { icon: Droplets, label: '水肥管理', question: '结合当前地块资料，怎么安排灌溉和追肥？' },
@@ -50,12 +49,19 @@ const log = ref()
 let chatScrollTop = 0
 let scrollToReplyOnReturn = false
 const sending = ref(false)
-const connectionOpen = ref(false)
-const connectionUpdating = ref(false)
 const chatError = ref('')
 const lastField = computed(() => turns.value.findLast((turn) => turn.field_context)?.field_context)
 const canSend = computed(() => user.value && !sending.value && !opening.value && !fieldEditor.value?.loading &&
-  !connectionUpdating.value && (text.value.trim() || photo.value) && turns.value.length < 100)
+  (text.value.trim() || photo.value) && turns.value.length < 100)
+
+async function readAssistantStatus() {
+  try {
+    const result = await api('/assistant/status', { signal: life.signal })
+    if (!life.signal.aborted) status.value = result.data
+  } catch {
+    // Keep the current chat usable when status refresh is briefly unavailable.
+  }
+}
 
 async function readHistory(targetPage = 1) {
   if (!user.value) return
@@ -201,6 +207,7 @@ async function send() {
     const result = await api('/assistant/turns', { method: 'POST', body, signal: life.signal })
     conversation.value = result.conversation
     turns.value = [...turns.value, result.turn]
+    readAssistantStatus()
     resetComposer()
     readHistory()
   } catch (error) {
@@ -221,6 +228,7 @@ function useStarter(question) {
   composer.value?.focus()
 }
 
+readAssistantStatus()
 readHistory()
 watch(answerMode, (mode) => localStorage.setItem('hejian-assistant-answer-mode', mode))
 watch([predictionId, sending, opening], async ([id, pendingReply, openingHistory]) => {
@@ -263,11 +271,11 @@ onUnmounted(() => {
       <span v-if="status || answerMode === 'offline'" class="assistant-status"
         :data-mode="answerMode === 'offline' ? 'offline' : status?.mode"
         :title="answerMode === 'auto' ? (status?.model || '') : ''">
-        <i class="status-dot"></i>{{ answerMode === 'offline' ? '离线知识库' : statusLabels[status?.mode] }}
+        <i class="status-dot"></i>{{ answerMode === 'offline' ? '本地知识库' : statusLabels[status?.mode] }}
       </span>
     </header>
 
-    <div class="assistant-grid" :class="{ 'connection-open': connectionOpen }">
+    <div class="assistant-grid">
       <section class="panel chat-panel" aria-labelledby="chat-title">
         <header class="chat-header">
           <span class="feature-icon"><Sprout :size="21" /></span>
@@ -286,8 +294,8 @@ onUnmounted(() => {
           <div v-else-if="!turns.length && !sending" class="chat-empty">
             <div class="empty-description">
               <h2>今天想了解什么？</h2>
-              <p v-if="answerMode === 'offline'">输入作物名称和想了解的农技问题，检索本地知识库。</p>
-              <p v-else>可以描述作物长势，或上传叶片、果实和茎秆照片。</p>
+              <p v-if="answerMode === 'offline'">输入作物名称和问题，直接查看本地知识库条目。</p>
+              <p v-else>本地小模型结合农业知识库回答问题；也可上传叶片照片做本机识别。</p>
             </div>
             <div class="starter-questions" aria-label="试用问题">
               <button v-for="starter in starters" :key="starter.label" type="button" @click="useStarter(starter.question)">
@@ -347,8 +355,8 @@ onUnmounted(() => {
           <label class="answer-mode" for="assistant-answer-mode">
             <span>回答方式</span>
             <select id="assistant-answer-mode" v-model="answerMode" :disabled="sending || opening">
-              <option value="auto">自动模式</option>
-              <option value="offline">离线知识库</option>
+              <option value="auto">本地小模型</option>
+              <option value="offline">仅检索知识库</option>
             </select>
           </label>
           <div v-if="photo" class="attachment">
@@ -385,10 +393,8 @@ onUnmounted(() => {
           <p v-if="chatError" class="chat-error" role="alert">{{ chatError }}</p>
           <p v-else-if="turns.length >= 100" class="composer-note">此对话已达 100 轮，可以新建对话继续。</p>
           <p v-else-if="photo && answerMode === 'offline'" class="composer-note">离线知识库按文字检索，不识别照片。</p>
-          <p v-else-if="photo && status?.mode === 'cloud'" class="composer-note">照片及相关对话会发送给云端模型处理。</p>
+          <p v-else-if="photo && status?.mode === 'knowledge'" class="composer-note">图片会由本地病害模型识别；文字建议使用本地知识库回退。</p>
         </form>
-        <AssistantApiConnection :account="user?.email" :sending="sending"
-          @toggle="connectionOpen = $event" @status="status = $event" @updating="connectionUpdating = $event" />
       </section>
 
       <aside class="panel history-panel" aria-labelledby="assistant-history-title">
@@ -444,9 +450,6 @@ onUnmounted(() => {
 .assistant-status[data-mode="demo"], .assistant-status[data-mode="unavailable"] { border-color: #eadfc9; background: #faf2e3; color: #735326; }
 .assistant-status[data-mode="demo"] i, .assistant-status[data-mode="unavailable"] i { background: #a88041; }
 .assistant-grid { --chat-height: clamp(530px, calc(100dvh - 190px), 950px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 287px); gap: 15px; height: var(--chat-height); }
-.assistant-grid.connection-open { height: auto; min-height: var(--chat-height); }
-.connection-open .chat-log { min-height: clamp(230px, 38dvh, 390px); max-height: clamp(230px, 38dvh, 390px); }
-.connection-open .history-panel { max-height: var(--chat-height); }
 .chat-panel, .history-panel { display: flex; flex-direction: column; min-height: 0; }
 .chat-header, .history-header { display: flex; align-items: center; gap: 10px; padding: 14px 17px; border-bottom: 1px solid var(--line); }
 .chat-header .feature-icon { width: 34px; height: 34px; }
@@ -539,8 +542,6 @@ onUnmounted(() => {
   .assistant-grid { height: auto; grid-template-columns: minmax(0, 1fr); }
   .chat-panel { height: max(500px, calc(100dvh - 198px)); }
   .history-panel { max-height: 390px; }
-  .connection-open .chat-panel { height: auto; }
-  .connection-open .history-panel { max-height: 390px; }
 }
 @media (max-width: 425px) {
   .assistant-heading { gap: 7px; }

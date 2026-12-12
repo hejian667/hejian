@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "hardware_config.h"
+#include "model.h"
 #include "secrets.h"
 
 namespace {
@@ -24,6 +25,7 @@ MQTTClient mqtt(MQTT_BUFFER_SIZE);
 HardwareSerial soilSerial(2);
 ModbusMaster soilBus;
 DHT airSensor(DHT22_DATA_PIN, DHT22);
+Eloquent::ML::Port::DecisionTree fertilityModel;
 
 uint32_t nextSampleAt = 0;
 uint32_t nextWifiRetryAt = 0;
@@ -141,24 +143,49 @@ bool readNutrients(float &nitrogen, float &phosphorus, float &potassium) {
   return true;
 }
 
-bool readSample(float &temperature, float &humidity, float &ph,
-                float &nitrogen, float &phosphorus, float &potassium) {
-  // 任一传感器失败或读数越界，整条样本作废，不发送部分数据。
-  const bool airValid = readAir(temperature, humidity);
-  const bool phValid = readSoilPh(ph);
-  const bool nutrientsValid =
-      readNutrients(nitrogen, phosphorus, potassium);
-  return airValid && phValid && nutrientsValid;
-}
-
-bool publishSample() {
+struct SensorSample {
   float temperature;
   float humidity;
   float ph;
   float nitrogen;
   float phosphorus;
   float potassium;
-  if (!readSample(temperature, humidity, ph, nitrogen, phosphorus, potassium)) {
+  bool airValid;
+  bool phValid;
+  bool nutrientsValid;
+};
+
+SensorSample readSample() {
+  SensorSample sample{};
+  sample.airValid = readAir(sample.temperature, sample.humidity);
+  sample.phValid = readSoilPh(sample.ph);
+  sample.nutrientsValid =
+      readNutrients(sample.nitrogen, sample.phosphorus, sample.potassium);
+  return sample;
+}
+
+void inferFertilityOffline(const SensorSample &sample) {
+  if (!sample.nutrientsValid) {
+    return;
+  }
+
+  // 离线可用：本地模型只依赖 N/P/K 探头，Wi-Fi 和 MQTT 状态不影响推理。
+  // 顺序必须与 firmware/model_meta.json 的 feature_order 一致。
+  float X[8] = {
+      sample.nitrogen, sample.phosphorus, sample.potassium,
+      0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  const int classIndex = fertilityModel.predict(X);
+  static const char *const labels[] = {"POOR", "OK", "GOOD"};
+  if (classIndex >= 0 && classIndex < 3) {
+    Serial.printf("Fertility: %s\n", labels[classIndex]);
+  } else {
+    Serial.printf("Fertility: %s\n", fertilityModel.predictLabel(X));
+  }
+}
+
+bool publishSample(const SensorSample &sample) {
+  // 现有上报字段与连接协议保持不变；传感器不完整时跳过整条 MQTT 消息。
+  if (!sample.airValid || !sample.phValid || !sample.nutrientsValid) {
     Serial.println("本次采样无效，已跳过 MQTT 上报");
     return false;
   }
@@ -189,12 +216,12 @@ bool publishSample() {
   JsonDocument packet;
   packet["device_id"] = DEVICE_ID;
   packet["sampled_at"] = timestamp;
-  packet["values"]["temperature"] = roundf(temperature * 10.0f) / 10.0f;
-  packet["values"]["humidity"] = roundf(humidity * 10.0f) / 10.0f;
-  packet["values"]["ph"] = roundf(ph * 100.0f) / 100.0f;
-  packet["values"]["nitrogen"] = nitrogen;
-  packet["values"]["phosphorus"] = phosphorus;
-  packet["values"]["potassium"] = potassium;
+  packet["values"]["temperature"] = roundf(sample.temperature * 10.0f) / 10.0f;
+  packet["values"]["humidity"] = roundf(sample.humidity * 10.0f) / 10.0f;
+  packet["values"]["ph"] = roundf(sample.ph * 100.0f) / 100.0f;
+  packet["values"]["nitrogen"] = sample.nitrogen;
+  packet["values"]["phosphorus"] = sample.phosphorus;
+  packet["values"]["potassium"] = sample.potassium;
 
   char payload[MQTT_BUFFER_SIZE];
   const size_t payloadLength =
@@ -211,7 +238,8 @@ bool publishSample() {
   Serial.printf(
       "%s | 温度 %.1f ℃ | 湿度 %.1f %% | pH %.2f | NPK %.1f / %.1f / %.1f mg/kg\n",
       sent ? "MQTT QoS 1 上报成功" : "MQTT 上报失败",
-      temperature, humidity, ph, nitrogen, phosphorus, potassium);
+      sample.temperature, sample.humidity, sample.ph,
+      sample.nitrogen, sample.phosphorus, sample.potassium);
   if (!sent) {
     // 断开后让下一轮连接维护按退避周期重新建立 MQTT 会话。
     mqtt.disconnect();
@@ -333,7 +361,9 @@ void loop() {
   if (deadlineReached(now, nextSampleAt)) {
     // 以本轮开始时刻为基准，避免采样/网络耗时导致连续补发。
     nextSampleAt = now + SAMPLE_INTERVAL_MS;
-    publishSample();
+    const SensorSample sample = readSample();
+    inferFertilityOffline(sample);
+    publishSample(sample);
   }
   delay(10);
 }

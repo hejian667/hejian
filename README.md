@@ -14,7 +14,7 @@
 - **两类机器学习** 随机森林使用 Kaggle 七项特征推荐 22 种作物。XGBoost 对六种受支持作物估算公顷产量，使用数值标准化、作物独热编码和五折交叉验证报告 R²、RMSE。
 - **全周期种植方案** 为首选作物匹配本地知识库，结合本次田间参数给出播栽窗口、分阶段肥水管理、病虫害预防和采收建议。知识库覆盖 26 种作物，支持历史回看和 TXT 下载。
 - **农业知识库** 按作物和农技主题查找资料。条目汇编自官方农技指导，列出适用条件、发布机构、发布日期和原文链接。
-- **AI 农业问答助手** 优先检索农业知识库，为匹配的答复展示官方参考来源。支持切换离线知识库回答、带入地块资料、识别作物照片、连续追问、账户内图文历史和自选云端 API。 [农业问答与 API 配置指南](docs/agricultural-assistant.md)
+- **AI 农业问答助手** 使用本地中文小模型和农业知识库回答，优先显示命中的官方参考来源。支持仅检索模式、地块资料、叶片本地识别、连续追问和账户内图文历史，全程不调用外部模型 API。 [本地农业问答指南](docs/agricultural-assistant.md)
 - **账户与记录** 邮箱注册登录、密码 Argon2 哈希、HttpOnly 会话、个人昵称编辑、访客记录和登录迁移访客记录。
 - **硬件通信** ESP32 Arduino + DHT22 + 模拟 pH + Modbus RTU 氮磷钾探头 + EMQX/MQTT QoS 1 + InfluxDB 2.x。
 - **预置模型** 推荐模型已用 2,200 条公开样本训练并随项目提供。随项目提供的产量模型使用 4,320 条合成样本，仅供演示；训练脚本支持导入匹配的田间实测 CSV。
@@ -68,7 +68,7 @@
 
 ### 农业助手答辩操作
 
-登录后打开侧栏「AI 农业问答」，带入当前采样或在「地块设置」选用手动参数。点「试用番茄叶片样例」并发送，然后追问「如何预防复发？」。右侧「历史对话」可按北京时间筛选、回看照片与识别卡片。需要调用自选模型时，展开聊天输入框下方的「API 接入」，填写多模态 API 协议、地址、模型 ID 和认证信息。可先测试，再点「保存并启用」。 [配置与调用说明](docs/agricultural-assistant.md)
+登录后打开侧栏「AI 农业问答」，带入当前采样或在「地块设置」选用手动参数。回答方式默认「本地小模型」，会用本机 NPU 推理并结合农业知识库；也可切换到「仅检索知识库」。点「试用番茄叶片样例」并发送，可查看本机叶片分类结果，再追问「如何预防复发？」。右侧「历史对话」可按北京时间筛选、回看照片与识别卡片。
 
 在输入框上方的「回答方式」选择「离线知识库」，即可在无互联网连接时按作物或主题检索本地资料，并查看适用范围和参考来源。未收录的问题会提示补充信息。此模式基于已整理条目回答，照片不会被识别。电脑需保持平台服务运行。
 
@@ -322,7 +322,11 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 | --- | --- | --- |
 | `GET` | `/api/health` | 服务和 MQTT 连接状态。 |
 | `GET` | `/api/knowledge` | 浏览农业知识库，传入 `q` 可搜索条目及其官方来源。 |
+| `POST` | `/api/v2/rag/search` | 本地中文向量与 BM25 检索，RRF 融合后返回条目、分数和召回来源。 |
+| `POST` | `/api/v2/rag/answer` | 由本机 OpenVINO 小模型结合检索条目回答；模型不可用时回退到本地检索模板。 |
 | `GET` | `/api/model` | 推荐与产量模型分别返回的数据来源、版本和评估结果。 |
+| `POST` | `/api/v2/explain` | 对现有 XGBoost 产量预测返回 SHAP 基线值、预测值和贡献最大的八项。 |
+| `POST` | `/api/v2/optimize` | 在请求提供的参数范围内运行有界产量搜索；缺参返回 `422`，运行超过 10 秒返回 `504`。 |
 | `POST` | `/api/auth/register` | 使用邮箱、昵称和密码创建账号，并建立登录会话。 |
 | `POST` | `/api/auth/login` | 登录并接管当前访客会话的地块和记录。 |
 | `POST` | `/api/auth/logout` | 注销当前浏览器会话。 |
@@ -343,6 +347,26 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 | `GET` | `/api/simulation?count=12` | 生成最近 12 个五秒时间片的模拟采样，支持 1–1000 条。 |
 | `GET` | `/api/monitor?mode=auto&hours=6` | 获取大屏实时快照和聚合趋势。 |
 | WebSocket | `/api/monitor/stream?mode=auto&hours=6` | 推送监测快照，包含实际模式、采样和当前告警。 |
+
+`POST /api/v2/explain` 接收 `{"features": {...}}`，字段须完整符合产量模型现有输入 schema。SHAP 按 `FEATURE_ORDER` 和已加载 XGBoost Pipeline 计算。`POST /api/v2/optimize` 接收 `features`、`controllable` 和由调用方提供的 `bounds`，例如 `{"features":{"crop":"rice","nitrogen":90,"phosphorus":45,"potassium":150,"temperature":27,"humidity":80,"rainfall":1050,"pesticide_kg_ha":0.25},"controllable":["nitrogen","potassium"],"bounds":{"nitrogen":[60,120],"potassium":[100,200]}}`。气温、湿度、降雨等非优化字段保持请求中的值；模型增量是预测关联，不构成田间增产保证。离线交叉验证可运行 `python scripts/evaluate_models.py --fast`；结果 JSON、分类混淆矩阵和特征重要性图写入 `scripts/artifacts/`。产量评估使用明确标注的合成样本。
+
+### 本地知识检索与问答
+
+先运行 `python scripts/build_index.py`。脚本复用 `backend/app/agricultural_knowledge.py` 的原始条目，将 512 维中文向量、文档和 BM25 索引写入 `data/index/`。首次构建下载 CPU 版 `BAAI/bge-small-zh-v1.5` 到 `data/cache/fastembed/`，后续构建复用缓存；服务推理仅允许加载本地缓存。两个目录均已加入 Git 忽略规则。迁移离线演示设备时应同时携带索引和模型缓存。知识库更新后重新运行构建脚本。
+
+`POST /api/v2/rag/search` 接收 `{"query":"叶子发黄起黑斑","top_k":5}`。返回数组中的每项为 `id/title/content/score/source`，`source` 是 `vector`、`bm25` 或 `both`。向量和 BM25 分别最多召回 20 条，融合使用从 1 开始的排名及 `RRF k=60`；没有词项证据的 BM25 零分项不参与投票。没有 BM25 命中且向量最高余弦相似度低于 0.35 时返回空数组。`GET /api/knowledge?q=...` 使用相同检索，保留原 `code/message/data.items` 和官方来源字段；空查询仍列出全部条目。首次部署尚未构建索引时，旧接口暂用原检索，v2 搜索返回说明构建步骤的 `503`。
+
+`POST /api/v2/rag/answer` 接收 `{"query":"叶子发黄起黑斑"}`，由本机 OpenVINO GenAI 加载 Qwen2.5 1.5B INT4；优先使用 Intel AI Boost NPU，NPU 不可用时回退到 CPU。小模型从混合检索结果中选最相关的条目，接口展示该条原摘要和来源。首次准备时安装依赖、构建知识索引并下载模型：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe scripts\build_index.py
+.\.venv\Scripts\python.exe scripts\download_local_llm.py
+```
+
+模型与索引只在准备阶段下载或构建。运行时使用本地向量、BM25 和模型文件，不请求外部模型 API。知识库作为实时可检索资料使用，更新条目后重建索引即可，无需重新训练模型权重。模型缺失或 NPU 推理失败时回退到 CPU；模型与运行时都不可用时直接显示本地检索模板。`LOCAL_LLM_DEVICE` 支持 `NPU`、`CPU`、`AUTO`，默认 `NPU`。
+
+验证命令为 `pytest tests/test_rag.py -v`。测试覆盖本地知识召回、模型缺失回退、旧知识接口兼容以及助手问答不访问外部网络。
 
 ### 地块接口
 

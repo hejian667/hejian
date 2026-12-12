@@ -1,0 +1,1 @@
+"""Local CPU inference services."""

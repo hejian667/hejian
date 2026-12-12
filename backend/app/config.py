@@ -18,6 +18,7 @@ HEADER_NAME_PATTERN = r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 AssistantProtocol = Literal["openai_chat", "openai_responses", "anthropic", "gemini", "gemini_interactions", "ollama"]
 AssistantAuth = Literal["auto", "bearer", "header", "none"]
 AssistantSystemRole = Literal["system", "developer"]
+LocalLLMDevice = Literal["NPU", "CPU", "AUTO"]
 ASSISTANT_TRANSPORT_HEADERS = {"host", "content-length", "transfer-encoding", "cookie", "proxy-authorization"}
 ASSISTANT_CREDENTIAL_PARAMS = {"key", "apikey", "accesstoken", "token", "authorization"}
 ASSISTANT_BODY_FIELDS = {
@@ -142,7 +143,7 @@ class AssistantModelSettings(BaseModel):
 class Settings(BaseSettings, AssistantModelSettings):
     model_config = SettingsConfigDict(
         env_prefix="AGRI_", env_file=ROOT / ".env.local", env_file_encoding="utf-8-sig",
-        extra="ignore", hide_input_in_errors=True,
+        extra="ignore", hide_input_in_errors=True, populate_by_name=True,
     )
 
     runtime_dir: Path = ROOT / "backend" / ".data"
@@ -151,6 +152,11 @@ class Settings(BaseSettings, AssistantModelSettings):
     model_csv: Path | None = None
     crop_model_path: Path = DEFAULT_CROP_MODEL_PATH
     yield_model_path: Path = DEFAULT_YIELD_MODEL_PATH
+    local_llm_model_path: Path = Field(
+        default=ROOT / "models" / "qwen2.5-1.5b-instruct-int4-ov",
+        validation_alias="LOCAL_LLM_MODEL_PATH",
+    )
+    local_llm_device: LocalLLMDevice = Field(default="NPU", validation_alias="LOCAL_LLM_DEVICE")
     cookie_secure: bool = False
     session_days: int = Field(default=7, ge=1, le=30)
     assistant_connection_key: SecretStr = SecretStr("")
@@ -172,8 +178,10 @@ class Settings(BaseSettings, AssistantModelSettings):
     devices: str = "esp32-01"
     stale_seconds: int = Field(default=90, ge=15)
     alert_thresholds: AlertThresholds = Field(default_factory=AlertThresholds)
-
-    @field_validator("runtime_dir", "frontend_dir", "model_csv", "crop_model_path", "yield_model_path")
+    @field_validator(
+        "runtime_dir", "frontend_dir", "model_csv", "crop_model_path", "yield_model_path",
+        "local_llm_model_path",
+    )
     @classmethod
     def project_path(cls, value: Path | None) -> Path | None:
         return ROOT / value if value is not None else None

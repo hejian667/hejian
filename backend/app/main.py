@@ -13,9 +13,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
 
+from app.api.disease import router as disease_router
+from app.api.explain import router as explain_router
+from app.api.rag import router as rag_router
+from app.api.timeseries import router as timeseries_router
 from .api import DB, ERROR_RESPONSES, install_error_handlers
 from .agricultural_knowledge import KnowledgeResults, browse_knowledge, load_agricultural_knowledge
-from .assistant_model import AgricultureAssistant
 from .assistant_routes import router as assistant_router
 from .config import Settings
 from .database import Prediction, User, open_database
@@ -54,13 +57,10 @@ async def lifespan(app: FastAPI):
 
         telemetry = Telemetry(settings, resolve_plot)
         app.state.telemetry = telemetry
-        assistant = AgricultureAssistant(settings)
-        app.state.assistant = assistant
         try:
             telemetry.start()
             yield
         finally:
-            assistant.close()
             await asyncio.to_thread(telemetry.close)
     finally:
         engine.dispose()
@@ -228,6 +228,10 @@ def create_app() -> FastAPI:
     app = FastAPI(title="禾见智慧农业预测平台", version="2.0.0", lifespan=lifespan)
     install_error_handlers(app)
     app.include_router(api)
+    app.include_router(disease_router)
+    app.include_router(explain_router)
+    app.include_router(timeseries_router)
+    app.include_router(rag_router)
     frontend = Settings().frontend_dir
     assets = frontend / "assets"
     if (frontend / "index.html").is_file() and assets.is_dir():

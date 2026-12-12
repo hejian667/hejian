@@ -6,33 +6,26 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
-from pydantic import ValidationError
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .api import DB
-from .assistant_connections import (
-    ConnectionStorageError, connection_settings, connection_view, decrypt_connection, encrypt_connection,
-)
 from .assistant_model import (
-    PHOTO_QUESTION, SAMPLE_PHOTO, SAMPLE_QUESTION, AgricultureAssistant, AssistantExchange, CloudUnavailable,
-    clean_upload, local_knowledge_reply, offline_knowledge_reply,
+    PHOTO_QUESTION, SAMPLE_PHOTO, SAMPLE_QUESTION, AssistantExchange, clean_upload, offline_knowledge_reply,
 )
 from .assistant_schemas import (
     MAX_CONVERSATION_TURNS, MAX_ENCODED_PHOTO, AssistantConnectionInput, AssistantConnectionState, AssistantReply,
     AssistantStatus, ConversationList, ConversationQuery, ConversationSummary, ConversationView, FieldSnapshot,
     FieldValues, ManualFieldInput, PhotoKind, SampleFieldInput, TurnInput, TurnResult, TurnView,
 )
-from .assistant_transport import PublicModelTransport
-from .config import AssistantModelSettings
-from .database import AssistantConnection, AssistantConversation, AssistantTurn, Prediction, new_id, now_utc
+from .database import AssistantConversation, AssistantTurn, Prediction, new_id, now_utc
 from .plots import owned_plot
 from .prediction_routes import plot_snapshot, snapshot_query
 from .schemas import ApiResponse, DeviceId, PlotId, PredictionId, PredictionResult, Source
 from .sessions import current_session
 from .telemetry import simulated_sample, simulation_device_id, simulation_time
 from .telemetry_routes import hardware_reading, telemetry_target
+from app.services import local_assistant, local_llm_service
 
 HISTORY_TURNS = 6
 MAX_REQUEST_BYTES = MAX_ENCODED_PHOTO + 32768
@@ -56,7 +49,7 @@ class AssistantRoute(APIRoute):
                     message = await receive()
                     size += len(message.get("body", b""))
                     if size > limit:
-                        detail = "请求超出大小限制，照片最多 5 MB" if is_turn else "API 接入配置最多 16 KB"
+                        detail = "请求超出大小限制，照片最多 5 MB" if is_turn else "请求超出大小限制"
                         raise HTTPException(413, detail)
                     return message
 
@@ -81,52 +74,10 @@ def require_user(request: Request, db: DB) -> str:
 UserId = Annotated[str, Depends(require_user)]
 
 
-def _connection_state(request: Request, row: AssistantConnection | None) -> AssistantConnectionState:
-    if row is None:
-        assistant: AgricultureAssistant = request.app.state.assistant
-        return AssistantConnectionState(
-            saved=False,
-            status=AssistantStatus(mode=assistant.status, model=assistant.model if assistant.mode == "cloud" else None),
-        )
-    try:
-        config = decrypt_connection(row.encrypted_config, request.app.state.settings)
-    except ConnectionStorageError:
-        return AssistantConnectionState(saved=True, status=AssistantStatus(mode="unavailable", model=None))
-    view = connection_view(config)
-    return AssistantConnectionState(saved=True, connection=view, status=AssistantStatus(mode="cloud", model=view.model))
-
-
-def _connection_candidate(
-    request: Request, data: AssistantConnectionInput, row: AssistantConnection | None,
-) -> AssistantModelSettings:
-    platform = request.app.state.settings
-    previous = None
-    if row is not None:
-        try:
-            previous = decrypt_connection(row.encrypted_config, platform)
-        except ConnectionStorageError:
-            # 密钥不可用时，允许从完整的新配置恢复。
-            pass
-    try:
-        return connection_settings(data, previous, platform.assistant_timeout_seconds)
-    except ValidationError as error:
-        raise HTTPException(422, error.errors(include_input=False)[0]["msg"]) from None
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from None
-
-
 def _answer(request: Request, token: bytes | None, exchange: AssistantExchange, history: list[AssistantExchange]):
-    if token is None:
-        return request.app.state.assistant.answer(exchange, history)
-    try:
-        config = decrypt_connection(token, request.app.state.settings)
-    except ConnectionStorageError:
-        local_reply = local_knowledge_reply(exchange, history)
-        if local_reply:
-            return local_reply
-        return AssistantReply(mode="unavailable", text="个人 API 配置无法读取。本轮已保存，请重新配置或恢复平台默认。")
-    with AgricultureAssistant(config, transport=PublicModelTransport()) as assistant:
-        return assistant.answer(exchange, history)
+    """The chat endpoint always uses local retrieval and local inference."""
+    del request, token
+    return local_assistant.answer(exchange, history)
 
 
 def _field_values(values: dict) -> FieldValues:
@@ -244,57 +195,36 @@ def _history(db: Session, conversation_id: str, turn: AssistantExchange) -> list
 
 
 @router.get("/status", response_model=ApiResponse[AssistantStatus])
-def assistant_status(request: Request, db: DB):
-    session = current_session(db, request)
-    row = db.get(AssistantConnection, session.user_id) if session and session.user_id else None
-    return ApiResponse(data=_connection_state(request, row).status)
+def assistant_status():
+    model = local_llm_service.status()
+    return ApiResponse(data=AssistantStatus(
+        mode="local" if model["ready"] else "knowledge",
+        model=f"{model['model']} · {model['device']}" if model["ready"] else None,
+    ))
 
 
 @router.get("/connection", response_model=ApiResponse[AssistantConnectionState])
 def read_connection(request: Request, db: DB, user_id: UserId):
-    return ApiResponse(data=_connection_state(request, db.get(AssistantConnection, user_id)))
+    del request, db, user_id
+    raise HTTPException(410, "农业问答已切换为本地小模型，不再支持外部 API 配置")
 
 
 @router.put("/connection", response_model=ApiResponse[AssistantConnectionState])
 def save_connection(data: AssistantConnectionInput, request: Request, db: DB, user_id: UserId):
-    row = db.get(AssistantConnection, user_id)
-    config = _connection_candidate(request, data, row)
-    try:
-        encrypted = encrypt_connection(config, request.app.state.settings)
-    except ConnectionStorageError:
-        raise HTTPException(503, "暂时无法加密保存 API 配置，请联系管理员检查服务端密钥设置") from None
-    if row is None:
-        row = AssistantConnection(user_id=user_id, encrypted_config=encrypted)
-        db.add(row)
-    else:
-        row.encrypted_config = encrypted
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "API 配置已更新，请重新打开接入设置再保存") from None
-    return ApiResponse(data=_connection_state(request, row))
+    del data, request, db, user_id
+    raise HTTPException(410, "农业问答已切换为本地小模型，不再支持外部 API 配置")
 
 
 @router.post("/connection/test", response_model=ApiResponse[AssistantStatus])
 def test_connection(data: AssistantConnectionInput, request: Request, db: DB, user_id: UserId):
-    config = _connection_candidate(request, data, db.get(AssistantConnection, user_id))
-    db.rollback()
-    with AgricultureAssistant(config, transport=PublicModelTransport()) as assistant:
-        try:
-            assistant.test_connection()
-        except CloudUnavailable as error:
-            raise HTTPException(502, str(error)) from None
-    return ApiResponse(data=AssistantStatus(mode="cloud", model=config.assistant_model))
+    del data, request, db, user_id
+    raise HTTPException(410, "农业问答已切换为本地小模型，不再支持外部 API 配置")
 
 
 @router.delete("/connection", response_model=ApiResponse[AssistantConnectionState])
 def delete_connection(request: Request, db: DB, user_id: UserId):
-    row = db.get(AssistantConnection, user_id)
-    if row is not None:
-        db.delete(row)
-        db.commit()
-    return ApiResponse(data=_connection_state(request, None))
+    del request, db, user_id
+    raise HTTPException(410, "农业问答已切换为本地小模型；旧 API 配置不会参与问答")
 
 
 @router.get("/field", response_model=ApiResponse[FieldSnapshot])
@@ -394,13 +324,11 @@ def create_turn(data: TurnInput, request: Request, db: DB, user_id: UserId):
     question = data.text or (SAMPLE_QUESTION if data.sample_image else PHOTO_QUESTION)
     exchange = AssistantExchange(question=question, field_context=snapshot, photo=photo, photo_kind=photo_kind)
     history = _history(db, conversation_id, exchange) if conversation else []
-    connection = db.get(AssistantConnection, user_id) if data.answer_mode == "auto" else None
-    token = connection.encrypted_config if connection is not None else None
-    # 完成读取就释放数据库连接。云端调用期间不持有写锁。
+    # 释放数据库事务后运行本机检索和推理，不把对话内容发送到外部服务。
     db.rollback()
     reply = (
         offline_knowledge_reply(exchange, history)
-        if data.answer_mode == "offline" else _answer(request, token, exchange, history)
+        if data.answer_mode == "offline" else _answer(request, None, exchange, history)
     )
 
     saved_at = now_utc()

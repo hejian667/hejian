@@ -337,7 +337,7 @@ tr:last-child td { border-bottom: 0; }
   .app-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
   .sidebar { z-index: 5; top: auto; bottom: 0; position: fixed; left: 0; right: 0; height: calc(60px + env(safe-area-inset-bottom)); min-height: 0; padding: 5px 9px max(5px, env(safe-area-inset-bottom)); }
   .sidebar .brand, .sidebar-bottom { display: none; }
-  .nav-list { margin: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
+  .nav-list { margin: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); width: 100%; }
   .nav-link { width: auto; min-height: 41px; font-size: 9px; }
   .main-shell { height: calc(100dvh - 60px - env(safe-area-inset-bottom)); min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
   .app-shell:has(.is-fullscreen) .main-shell { height: 100dvh; }

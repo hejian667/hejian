@@ -1,5 +1,6 @@
 """经人工整理的官方农技资料与本地检索。"""
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 KNOWLEDGE_PATH = Path(__file__).with_name("agricultural_knowledge.json")
+log = logging.getLogger(__name__)
 
 
 class SourceDetails(BaseModel):
@@ -110,6 +112,23 @@ def load_agricultural_knowledge() -> tuple[IndexedEntry, ...]:
 
 
 def browse_knowledge(query: str) -> KnowledgeResults:
+    """保留旧条目/来源结构，排序由本地混合检索提供。"""
+    from app.services import rag_service
+
+    entries = load_agricultural_knowledge()
+    by_id = {entry.item.id: entry.item for entry in entries}
+    try:
+        matches = rag_service.retrieve(query, top_k=5 if query.strip() else len(entries))
+    except rag_service.IndexUnavailable as error:
+        # 新环境先构建索引；此期间已有页面仍可浏览原知识库。
+        log.warning("混合索引暂不可用，使用原知识检索：%s", error)
+        return _legacy_browse_knowledge(query)
+    return KnowledgeResults(items=[
+        by_id[match["id"]] for match in matches if match["id"] in by_id
+    ])
+
+
+def _legacy_browse_knowledge(query: str) -> KnowledgeResults:
     entries = load_agricultural_knowledge()
     terms = _normalize(query).split()
     if not terms:

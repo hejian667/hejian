@@ -21,16 +21,16 @@ function Invoke-SetupStep {
     }
 }
 
-$checkPythonVersion = "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"
+$checkPythonVersion = "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 11) else 1)"
 Push-Location -LiteralPath $projectRoot
 try {
     if ($RebuildPython -or -not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
         $basePython = Get-Command $Python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $basePython) {
-            throw "未找到 Python。请安装 Python 3.11 或更高版本，或用 -Python 指定 python.exe。"
+            throw "未找到 Python 3.11。请安装 Python 3.11，或用 -Python 指定 python.exe。"
         }
         $basePythonPath = $basePython.Path
-        Invoke-SetupStep $basePythonPath @("-c", $checkPythonVersion) "创建虚拟环境需要 Python 3.11 或更高版本。"
+        Invoke-SetupStep $basePythonPath @("-c", $checkPythonVersion) "创建虚拟环境需要 Python 3.11。"
 
         if ($RebuildPython -and (Test-Path -LiteralPath $venvDirectory)) {
             $archiveDirectory = Join-Path $projectRoot ".runtime"
@@ -50,7 +50,7 @@ try {
         Invoke-SetupStep $basePythonPath @("-m", "venv", $venvDirectory) "创建 Python 虚拟环境失败。"
     }
 
-    Invoke-SetupStep $venvPython @("-c", $checkPythonVersion) "项目 Python 环境不可用。请用 -RebuildPython 重建。"
+    Invoke-SetupStep $venvPython @("-c", $checkPythonVersion) "项目 Python 环境不可用（需 Python 3.11）。请用 -RebuildPython 重建。"
     Invoke-SetupStep $venvPython @("-m", "pip", "install", "--disable-pip-version-check", "-r", "backend\requirements.txt") `
         "安装后端依赖失败。请检查下载错误后重试。"
     Invoke-SetupStep $npm.Path @("ci", "--prefix", "frontend", "--engine-strict", "--no-audit", "--no-fund") `

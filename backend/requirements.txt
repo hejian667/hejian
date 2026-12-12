@@ -14,4 +14,22 @@ httpx==0.28.1
 cryptography==50.0.2
 Pillow==13.0.0
 pytest==9.0.3
+torch==2.15.0
+torchvision==0.29.2
+timm==1.0.32
+opencv-python-headless==5.1.0.95
+grad-cam==1.5.7
+python-multipart==0.0.34
+shap==0.51.0
+scipy==1.17.1
+matplotlib==3.11.2
+pandas==3.1.2
+lightgbm==4.7.0
+micromlgen==1.1.28
+fastembed==0.9.1
+rank-bm25==0.2.2
+openvino==2026.5.1
+openvino-tokenizers==2026.5.1.0
+openvino-genai==2026.5.1.0
+huggingface-hub==1.2.3
 

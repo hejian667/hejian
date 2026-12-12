@@ -1,0 +1,8 @@
+{
+  "description": "RAG 改造前 GET /api/knowledge 空查询完整响应的规范 JSON SHA-256，以及条目/来源字段结构；不复制知识库正文。",
+  "empty_response_sha256": "db26e68aa3ebbc0b49db4f264f0ae14eea4b6d276fc57bf422d1d64c861dc1d1",
+  "entry_count": 20,
+  "envelope_fields": ["code", "message", "data"],
+  "entry_fields": ["id", "title", "category", "crops", "topics", "scope", "summary", "sources"],
+  "source_fields": ["title", "publisher", "url", "published_on", "id"]
+}

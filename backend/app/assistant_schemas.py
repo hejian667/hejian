@@ -18,7 +18,7 @@ MAX_CONVERSATION_TURNS = 100
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 FindingText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
 PhotoKind = Literal["sample", "uploaded"]
-ReplyMode = Literal["demo", "cloud", "knowledge", "unavailable"]
+ReplyMode = Literal["local", "demo", "cloud", "knowledge", "unavailable"]
 AnswerMode = Literal["auto", "offline"]
 
 

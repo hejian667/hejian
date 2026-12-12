@@ -13,4 +13,12 @@ frontend/node_modules/
 frontend/dist/
 firmware/.pio/
 firmware/include/secrets.h
+models/*.pth
+models/*.onnx
+models/qwen2.5-1.5b-instruct-int4-ov/
+*.zip
+data/PlantVillage/
+data/split/
+data/index/
+data/cache/
 
