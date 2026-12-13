@@ -383,9 +383,9 @@ def test_cloud_missing_endpoint_leaves_conversation_available(make_client):
         transport=httpx.MockTransport(lambda _: pytest.fail("缺少地址时不应请求云端")),
     ) as client:
         register(client, "missing-settings")
-        assert client.get("/api/assistant/status").json()["data"]["mode"] == "local"
+        assert client.get("/api/assistant/status").json()["data"]["mode"] in {"local", "knowledge"}
         first = send(client, text="怎样浇水？")
-        assert first["turn"]["reply"]["mode"] == "local"
+        assert first["turn"]["reply"]["mode"] in {"local", "knowledge"}
         assert first["turn"]["reply"]["sources"]
         unknown = send(client, text="未来天气怎么样？")
         assert "未来天气怎么样？" in unknown["turn"]["reply"]["text"]

@@ -57,8 +57,9 @@ def test_cached_embedding_loads_without_network(monkeypatch):
 def test_local_generation_receives_knowledge_and_is_flagged(monkeypatch):
     calls = []
     monkeypatch.setattr(rag_service, "retrieve", lambda _query, top_k=5: [{
-        "id": "rice-irrigation", "title": "水稻分阶段水分管理",
-        "content": "返青期保持浅水层。", "score": 0.03, "source": "both",
+        "id": "tomato-early-blight", "title": "番茄早疫病识别与预防",
+        "content": "番茄早疫病叶部病斑可逐渐扩展并出现同心轮纹。",
+        "score": 0.03, "source": "both",
     }])
     monkeypatch.setattr(
         rag_service.local_llm_service,
@@ -67,8 +68,8 @@ def test_local_generation_receives_knowledge_and_is_flagged(monkeypatch):
     )
     result = rag_service.answer("番茄叶片病斑怎么处理")
     assert result["fallback"] is False
-    assert result["answer"] == "返青期保持浅水层。"
-    assert "水稻分阶段水分管理" in calls[0][0]
+    assert result["answer"] == "番茄早疫病叶部病斑可逐渐扩展并出现同心轮纹。"
+    assert "番茄早疫病识别与预防" in calls[0][0]
     assert calls[0][1]["max_new_tokens"] > 0
 
 
