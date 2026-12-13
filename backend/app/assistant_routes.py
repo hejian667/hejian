@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .api import DB
 from .assistant_model import (
-    PHOTO_QUESTION, SAMPLE_PHOTO, SAMPLE_QUESTION, AssistantExchange, clean_upload, offline_knowledge_reply,
+    PHOTO_QUESTION, SAMPLE_PHOTO, SAMPLE_QUESTION, AssistantExchange, clean_upload,
 )
 from .assistant_schemas import (
     MAX_CONVERSATION_TURNS, MAX_ENCODED_PHOTO, AssistantConnectionInput, AssistantConnectionState, AssistantReply,
@@ -25,7 +25,7 @@ from .schemas import ApiResponse, DeviceId, PlotId, PredictionId, PredictionResu
 from .sessions import current_session
 from .telemetry import simulated_sample, simulation_device_id, simulation_time
 from .telemetry_routes import hardware_reading, telemetry_target
-from app.services import local_assistant, local_llm_service
+from app.services import local_assistant, local_llm_service, rag_service
 
 HISTORY_TURNS = 6
 MAX_REQUEST_BYTES = MAX_ENCODED_PHOTO + 32768
@@ -74,10 +74,22 @@ def require_user(request: Request, db: DB) -> str:
 UserId = Annotated[str, Depends(require_user)]
 
 
-def _answer(request: Request, token: bytes | None, exchange: AssistantExchange, history: list[AssistantExchange]):
-    """The chat endpoint always uses local retrieval and local inference."""
+def _answer(
+    request: Request,
+    token: bytes | None,
+    exchange: AssistantExchange,
+    history: list[AssistantExchange],
+    answer_mode: str,
+):
+    """Run the selected local Qwen or retrieval-only answer path."""
     del request, token
-    return local_assistant.answer(exchange, history)
+    try:
+        return local_assistant.answer(exchange, history, answer_mode)
+    except (rag_service.IndexUnavailable, rag_service.LocalModelUnavailable) as error:
+        raise HTTPException(
+            503,
+            "所选本地问答服务未就绪，请检查 Qwen 模型或知识库索引。",
+        ) from error
 
 
 def _field_values(values: dict) -> FieldValues:
@@ -199,7 +211,7 @@ def assistant_status():
     model = local_llm_service.status()
     runtime_failed = bool(model["fallback_reason"]) and not bool(model["loaded"])
     return ApiResponse(data=AssistantStatus(
-        mode="local" if model["ready"] and not runtime_failed else "knowledge",
+        mode="local" if model["ready"] and not runtime_failed else "unavailable",
         model=model["model"] if model["ready"] else None,
         model_ready=bool(model["ready"]),
         loaded=bool(model["loaded"]),
@@ -332,10 +344,8 @@ def create_turn(data: TurnInput, request: Request, db: DB, user_id: UserId):
     history = _history(db, conversation_id, exchange) if conversation else []
     # 释放数据库事务后运行本机检索和推理，不把对话内容发送到外部服务。
     db.rollback()
-    reply = (
-        offline_knowledge_reply(exchange, history)
-        if data.answer_mode == "offline" else _answer(request, None, exchange, history)
-    )
+    # auto uses Qwen alone; offline displays local hybrid retrieval results only.
+    reply = _answer(request, None, exchange, history, data.answer_mode)
 
     saved_at = now_utc()
     number = old_count + 1

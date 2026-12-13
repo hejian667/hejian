@@ -153,10 +153,10 @@ class Settings(BaseSettings, AssistantModelSettings):
     crop_model_path: Path = DEFAULT_CROP_MODEL_PATH
     yield_model_path: Path = DEFAULT_YIELD_MODEL_PATH
     local_llm_model_path: Path = Field(
-        default=ROOT / "models" / "qwen2.5-1.5b-instruct-int4-ov",
+        default=ROOT / "models" / "qwen3.5-0.8b-int4-ov",
         validation_alias="LOCAL_LLM_MODEL_PATH",
     )
-    local_llm_device: LocalLLMDevice = Field(default="NPU", validation_alias="LOCAL_LLM_DEVICE")
+    local_llm_device: LocalLLMDevice = Field(default="CPU", validation_alias="LOCAL_LLM_DEVICE")
     cookie_secure: bool = False
     session_days: int = Field(default=7, ge=1, le=30)
     assistant_connection_key: SecretStr = SecretStr("")

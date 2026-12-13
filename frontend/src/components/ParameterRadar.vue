@@ -67,26 +67,26 @@ function render() {
       splitNumber: 4,
       nameGap: 9,
       indicator: axes.value.map(({ name }) => ({ name, min: 0, max: 100 })),
-      axisLine: { lineStyle: { color: '#d9e6da' } },
-      splitLine: { lineStyle: { color: '#d9e6da' } },
-      splitArea: { areaStyle: { color: ['#f5f8f3', '#fcfdfb'] } },
+      axisLine: { lineStyle: { color: '#d5e3d6' } },
+      splitLine: { lineStyle: { color: '#d5e3d6' } },
+      splitArea: { areaStyle: { color: ['#f5f8f3', '#fbfdfb'] } },
       axisName: {
         formatter: (name) => {
           const axis = names.get(name)
           return axis.value == null ? `{label|${name}}` : `{label|${name}}\n{value|${number.format(axis.value)}${axis.unit}}`
         },
         rich: {
-          label: { color: '#345342', fontSize: 12, fontWeight: 650, lineHeight: 18, align: 'center' },
-          value: { color: '#526e5d', fontSize: 11, lineHeight: 15, align: 'center' },
+          label: { color: '#2c4a39', fontSize: 12, fontWeight: 650, lineHeight: 18, align: 'center' },
+          value: { color: '#5b6f64', fontSize: 11, lineHeight: 15, align: 'center' },
         },
       },
     },
     series: [{
       type: 'radar',
       symbolSize: 6,
-      lineStyle: { color: '#307351', width: 2 },
-      itemStyle: { color: '#307351' },
-      areaStyle: { color: 'rgba(72, 141, 93, 0.27)' },
+      lineStyle: { color: '#2f6a4c', width: 2 },
+      itemStyle: { color: '#2f6a4c' },
+      areaStyle: { color: 'rgba(47, 106, 76, 0.22)' },
       data: props.values ? [{ value: normalized }] : [],
     }],
   })

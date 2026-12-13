@@ -1,4 +1,9 @@
-"""Lazy local OpenVINO GenAI inference, preferring this machine's NPU."""
+"""Lazy local OpenVINO GenAI inference, preferring this machine's NPU.
+
+Qwen3.5's official INT4 export is a VLM, so text-only RAG prompts use
+VLMPipeline without loading or sending an image. Legacy LLM exports remain
+supported when LOCAL_LLM_MODEL_PATH points to one.
+"""
 
 from __future__ import annotations
 
@@ -12,10 +17,11 @@ log = logging.getLogger(__name__)
 _SETTINGS = Settings()
 MODEL_PATH = _SETTINGS.local_llm_model_path
 REQUESTED_DEVICE = _SETTINGS.local_llm_device
-MODEL_NAME = "Qwen2.5-1.5B-Instruct INT4"
+MODEL_NAME = "Qwen3.5 0.8B INT4"
 MAX_NEW_TOKENS = 256
 
 _PIPELINE = None
+_PIPELINE_KIND: str | None = None
 _ACTIVE_DEVICE: str | None = None
 _DEVICE_FALLBACK_REASON: str | None = None
 _PIPELINE_LOCK = threading.Lock()
@@ -23,10 +29,20 @@ _INFERENCE_LOCK = threading.Lock()
 
 
 def _model_ready() -> bool:
+    if not (MODEL_PATH / "tokenizer_config.json").is_file():
+        return False
+    if (MODEL_PATH / "openvino_language_model.xml").is_file():
+        required = ("openvino_language_model.xml", "openvino_language_model.bin")
+    else:
+        required = ("openvino_model.xml", "openvino_model.bin")
     return all(
-        (MODEL_PATH / filename).is_file()
-        for filename in ("openvino_model.xml", "openvino_model.bin", "tokenizer_config.json")
+        (MODEL_PATH / filename).is_file() and (MODEL_PATH / filename).stat().st_size > 0
+        for filename in required
     )
+
+
+def _is_vlm_model() -> bool:
+    return (MODEL_PATH / "openvino_language_model.xml").is_file()
 
 
 def status() -> dict[str, str | bool | None]:
@@ -48,7 +64,7 @@ def active_device() -> str | None:
 
 
 def _load_pipeline(*, force_cpu: bool = False):
-    global _PIPELINE, _ACTIVE_DEVICE, _DEVICE_FALLBACK_REASON
+    global _PIPELINE, _PIPELINE_KIND, _ACTIVE_DEVICE, _DEVICE_FALLBACK_REASON
     if _PIPELINE is not None:
         return _PIPELINE
 
@@ -93,7 +109,12 @@ def _load_pipeline(*, force_cpu: bool = False):
         for device in dict.fromkeys(candidates):
             try:
                 log.info("正在加载本地问答模型：%s，设备 %s", MODEL_NAME, device)
-                _PIPELINE = ov_genai.LLMPipeline(str(MODEL_PATH), device)
+                if _is_vlm_model():
+                    _PIPELINE = ov_genai.VLMPipeline(str(MODEL_PATH), device)
+                    _PIPELINE_KIND = "vlm"
+                else:
+                    _PIPELINE = ov_genai.LLMPipeline(str(MODEL_PATH), device)
+                    _PIPELINE_KIND = "llm"
                 _ACTIVE_DEVICE = device
                 if device == "CPU" and REQUESTED_DEVICE in {"NPU", "AUTO"}:
                     _DEVICE_FALLBACK_REASON = (
@@ -104,9 +125,13 @@ def _load_pipeline(*, force_cpu: bool = False):
                 log.info("本地问答模型已加载：%s", device)
                 return _PIPELINE
             except Exception as error:
+                _PIPELINE = None
+                _PIPELINE_KIND = None
                 last_error = error
                 if device == "NPU":
-                    _DEVICE_FALLBACK_REASON = "NPU 加载失败，已尝试回退到 CPU"
+                    _DEVICE_FALLBACK_REASON = (
+                        "Qwen3.5 INT4 图模型的 4 位动态反量化不受当前 NPU 编译器支持，已回退到 CPU"
+                    )
                 log.warning(
                     "OpenVINO %s 加载本地问答模型失败 (%s)",
                     device,
@@ -121,29 +146,34 @@ def generate(prompt: str, *, max_new_tokens: int = MAX_NEW_TOKENS) -> str:
     """Generate a locally grounded answer; no HTTP or external API is used."""
     if not prompt.strip():
         raise ValueError("本地模型输入不能为空")
-    global _PIPELINE, _ACTIVE_DEVICE, _DEVICE_FALLBACK_REASON
+    global _PIPELINE, _PIPELINE_KIND, _ACTIVE_DEVICE, _DEVICE_FALLBACK_REASON
+
+    def run_generation(pipeline):
+        if _PIPELINE_KIND == "vlm":
+            import openvino_genai as ov_genai
+
+            generation_config = ov_genai.GenerationConfig()
+            generation_config.max_new_tokens = max_new_tokens
+            generation_config.do_sample = False
+            generation_config.num_return_sequences = 1
+            return pipeline.generate(prompt, generation_config=generation_config)
+        return pipeline.generate(prompt, max_new_tokens=max_new_tokens, do_sample=False)
+
     with _INFERENCE_LOCK:
         pipeline = _load_pipeline()
         try:
-            result = pipeline.generate(
-                prompt,
-                max_new_tokens=max_new_tokens,
-                do_sample=False,
-            )
+            result = run_generation(pipeline)
         except Exception:
             if _ACTIVE_DEVICE != "NPU" or REQUESTED_DEVICE == "CPU":
                 raise
             log.warning("NPU 首次生成失败，尝试在 CPU 上重新运行本地模型")
             with _PIPELINE_LOCK:
                 _PIPELINE = None
+                _PIPELINE_KIND = None
                 _ACTIVE_DEVICE = None
                 _DEVICE_FALLBACK_REASON = "NPU 推理失败，已尝试回退到 CPU"
             pipeline = _load_pipeline(force_cpu=True)
-            result = pipeline.generate(
-                prompt,
-                max_new_tokens=max_new_tokens,
-                do_sample=False,
-            )
+            result = run_generation(pipeline)
 
     outputs = getattr(result, "texts", None)
     if outputs is None and isinstance(result, str):

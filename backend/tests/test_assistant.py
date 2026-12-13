@@ -25,12 +25,13 @@ from backend.app.schemas import Reading
 
 @pytest.fixture
 def make_client(tmp_path, monkeypatch):
-    from app.services import disease_service, rag_service
+    from app.services import disease_service, local_llm_service
 
-    monkeypatch.setattr(
-        rag_service, "_local_llm_answer",
-        lambda query, _results: f"本地回答：{query}",
-    )
+    def qwen_answer(prompt, **_kwargs):
+        user_context = prompt.split("<|im_start|>user\n", 1)[-1].split("\n<|im_end|>", 1)[0]
+        return f"Qwen 本地回答：{user_context}"
+
+    monkeypatch.setattr(local_llm_service, "generate", qwen_answer)
     monkeypatch.setattr(disease_service, "diagnose", lambda _photo: {
         "top3": [
             {"label": "Tomato___Early_blight", "prob": 0.70},
@@ -97,30 +98,54 @@ def test_knowledge_search_and_sourced_replies_are_saved(make_client):
         assert client.get("/api/knowledge", params={"q": "水" * 161}).status_code == 422
 
         register(client, "knowledge-user")
-        first = send(client, text="水稻怎样灌溉？")
+        first = send(client, text="水稻怎样灌溉？", answer_mode="offline")
         reply = first["turn"]["reply"]
-        assert reply["mode"] == "local"
+        assert reply["mode"] == "knowledge"
         assert "水稻" in reply["text"]
         assert reply["sources"][0]["publisher"]
         history = client.get(f"/api/assistant/conversations/{first['conversation']['id']}").json()["data"]
         assert history["turns"][0]["reply"]["sources"] == reply["sources"]
 
-        follow_up = send(client, conversation_id=first["conversation"]["id"], text="怎么施肥？")
+        follow_up = send(
+            client, conversation_id=first["conversation"]["id"], text="怎么施肥？", answer_mode="offline",
+        )
         assert "水稻" in follow_up["turn"]["reply"]["text"]
-        different_crop = send(client, conversation_id=first["conversation"]["id"], text="小麦返青怎么追肥？")
+        different_crop = send(
+            client, conversation_id=first["conversation"]["id"], text="小麦返青怎么追肥？", answer_mode="offline",
+        )
         assert "小麦" in different_crop["turn"]["reply"]["text"]
-        assert "水稻" not in different_crop["turn"]["reply"]["text"]
+        assert all(
+            not source["id"].startswith("rice-")
+            for source in different_crop["turn"]["reply"]["sources"]
+        )
+        assert first["turn"]["reply"]["mode"] == follow_up["turn"]["reply"]["mode"] == "knowledge"
 
         diagnosis = send(client, sample_image=True)
         pesticide = send(client, conversation_id=diagnosis["conversation"]["id"], text="要怎样用药？")
         assert "要怎样用药？" in pesticide["turn"]["reply"]["text"]
 
 
-def test_explicit_offline_mode_never_uses_cloud_configuration(make_client, monkeypatch):
-    def reject_cloud(*args, **kwargs):
-        pytest.fail("离线模式不能调用云端助手")
+def test_qwen_and_retrieval_modes_are_separate(make_client, monkeypatch):
+    from app.services import local_llm_service, rag_service
 
-    monkeypatch.setattr("backend.app.assistant_routes._answer", reject_cloud)
+    def reject_cloud(_request):
+        pytest.fail("问答不得调用云端助手")
+
+    qwen_calls = []
+    retrieval_calls = []
+    real_generate = local_llm_service.generate
+    real_retrieve = rag_service.retrieve
+
+    def track_qwen(prompt, **kwargs):
+        qwen_calls.append(prompt)
+        return real_generate(prompt, **kwargs)
+
+    def track_retrieve(query, top_k=5):
+        retrieval_calls.append(query)
+        return real_retrieve(query, top_k)
+
+    monkeypatch.setattr(local_llm_service, "generate", track_qwen)
+    monkeypatch.setattr(rag_service, "retrieve", track_retrieve)
     with make_client(
         assistant_mode="cloud", assistant_model="test", assistant_api_key="test",
         assistant_base_url="https://example.test/v1", transport=httpx.MockTransport(reject_cloud),
@@ -134,30 +159,53 @@ def test_explicit_offline_mode_never_uses_cloud_configuration(make_client, monke
         first = send(client, text="水稻怎样灌溉？", answer_mode="offline")
         reply = first["turn"]["reply"]
         assert reply["mode"] == "knowledge"
-        assert "水稻" in reply["text"]
+        assert reply["text"].startswith("【检索结果】")
         assert reply["sources"]
+        assert qwen_calls == []
+        assert len(retrieval_calls) == 1
 
         follow_up = send(
             client, conversation_id=first["conversation"]["id"], text="怎么施肥？", answer_mode="offline",
         )
         assert "水稻" in follow_up["turn"]["reply"]["text"]
+        assert follow_up["turn"]["reply"]["mode"] == "knowledge"
         saved = client.get(f"/api/assistant/conversations/{first['conversation']['id']}").json()["data"]
         assert saved["turns"][0]["reply"]["sources"] == reply["sources"]
+        assert len(retrieval_calls) == 2
 
         unknown = send(client, text="其他星球的天气", answer_mode="offline")["turn"]["reply"]
-        assert "未找到相关资料" in unknown["text"]
-        assert unknown["sources"] == []
+        assert unknown["mode"] == "knowledge"
+        assert unknown["text"].startswith("【检索结果】")
+        assert qwen_calls == []
+        assert len(retrieval_calls) == 3
 
-        image = send(client, text="番茄早疫病如何防治？", image_base64=jpeg_upload(), answer_mode="offline")
+        image = send(client, text="番茄早疫病如何防治？", image_base64=jpeg_upload(), answer_mode="auto")
         image_reply = image["turn"]["reply"]
-        assert "未识别本轮照片" in image_reply["text"]
-        assert "番茄早疫病" in image_reply["text"]
-        assert image_reply["diagnosis"] is None
-        assert image_reply["sources"]
+        assert "Qwen 本地回答：" in image_reply["text"]
+        assert image_reply["diagnosis"]["suspect"] == "Tomato___Early_blight"
+        assert image_reply["mode"] == "local"
+        assert image_reply["sources"] == []
         assert client.get(image["turn"]["photo_url"]).status_code == 200
+        assert len(qwen_calls) == 1
+        assert len(retrieval_calls) == 3
 
         invalid = client.post("/api/assistant/turns", json={"text": "水稻", "answer_mode": "external"})
         assert invalid.status_code == 422
+
+
+def test_chat_requires_qwen_instead_of_retrieval_template(make_client, monkeypatch):
+    from app.services import local_llm_service
+
+    def unavailable(_prompt, **_kwargs):
+        raise RuntimeError("Qwen unavailable")
+
+    monkeypatch.setattr(local_llm_service, "generate", unavailable)
+    with make_client() as client:
+        register(client, "qwen-unavailable")
+        response = client.post("/api/assistant/turns", json={"text": "水稻怎样灌溉？"})
+        assert response.status_code == 503
+        assert "Qwen" in response.json()["message"]
+        assert client.get("/api/assistant/conversations").json()["data"]["total"] == 0
 
 
 def test_legacy_cloud_settings_never_leave_the_local_chat(make_client):
@@ -169,8 +217,8 @@ def test_legacy_cloud_settings_never_leave_the_local_chat(make_client):
     ) as client:
         register(client, "local-only")
         result = send(client, text="水稻怎样灌溉？")
-        assert result["turn"]["reply"]["mode"] in {"local", "knowledge"}
-        assert result["turn"]["reply"]["sources"]
+        assert result["turn"]["reply"]["mode"] == "local"
+        assert result["turn"]["reply"]["sources"] == []
         assert "水稻" in result["turn"]["reply"]["text"]
         assert requests == []
 
@@ -178,7 +226,7 @@ def test_legacy_cloud_settings_never_leave_the_local_chat(make_client):
 def test_demo_history_photos_and_date_filters_are_account_scoped(make_client):
     with make_client(assistant_mode="demo") as client:
         status = client.get("/api/assistant/status").json()["data"]
-        assert status["mode"] in {"local", "knowledge"}
+        assert status["mode"] in {"local", "unavailable"}
         assert isinstance(status["model_ready"], bool)
         assert isinstance(status["loaded"], bool)
         assert status["active_device"] in {None, "NPU", "CPU"}
@@ -230,13 +278,13 @@ def test_demo_history_photos_and_date_filters_are_account_scoped(make_client):
         assert client.post("/api/assistant/turns", json={"conversation_id": conversation_id, "text": "继续"}).status_code == 404
 
 
-def test_status_reports_knowledge_fallback_after_local_runtime_failure(make_client, monkeypatch):
+def test_status_reports_local_model_unavailable_after_runtime_failure(make_client, monkeypatch):
     from backend.app import assistant_routes
 
     monkeypatch.setattr(assistant_routes.local_llm_service, "status", lambda: {
         "ready": True,
         "loaded": False,
-        "model": "Qwen2.5-1.5B-Instruct INT4",
+        "model": "Qwen3.5 0.8B INT4",
         "device": "待首次推理验证",
         "requested_device": "NPU",
         "active_device": None,
@@ -245,7 +293,7 @@ def test_status_reports_knowledge_fallback_after_local_runtime_failure(make_clie
     with make_client() as client:
         status = client.get("/api/assistant/status").json()["data"]
 
-    assert status["mode"] == "knowledge"
+    assert status["mode"] == "unavailable"
     assert status["model_ready"] is True
     assert status["loaded"] is False
     assert status["requested_device"] == "NPU"
@@ -386,7 +434,7 @@ def test_cloud_missing_endpoint_leaves_conversation_available(make_client):
         assert client.get("/api/assistant/status").json()["data"]["mode"] == "local"
         first = send(client, text="怎样浇水？")
         assert first["turn"]["reply"]["mode"] == "local"
-        assert first["turn"]["reply"]["sources"]
+        assert first["turn"]["reply"]["sources"] == []
         unknown = send(client, text="未来天气怎么样？")
         assert "未来天气怎么样？" in unknown["turn"]["reply"]["text"]
         assert client.get(f"/api/assistant/conversations/{first['conversation']['id']}").json()["data"]["turn_count"] == 1
@@ -429,8 +477,8 @@ def test_legacy_account_api_configuration_is_disabled(make_client):
             db.add(AssistantConnection(user_id=user.id, encrypted_config=b"legacy remote settings"))
             db.commit()
         result = send(client, text="水稻怎样灌溉？")
-        assert result["turn"]["reply"]["mode"] in {"local", "knowledge"}
-        assert result["turn"]["reply"]["sources"]
+        assert result["turn"]["reply"]["mode"] == "local"
+        assert result["turn"]["reply"]["sources"] == []
 
 
 def test_account_transport_pins_public_ip_and_preserves_host(monkeypatch):

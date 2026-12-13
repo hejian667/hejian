@@ -63,13 +63,14 @@ def test_local_generation_receives_knowledge_and_is_flagged(monkeypatch):
     monkeypatch.setattr(
         rag_service.local_llm_service,
         "generate",
-        lambda prompt, **kwargs: calls.append((prompt, kwargs)) or "1",
+        lambda prompt, **kwargs: calls.append((prompt, kwargs)) or "结合资料，返青期保持浅水层，并根据田间水分调整灌溉。",
     )
     result = rag_service.answer("番茄叶片病斑怎么处理")
     assert result["fallback"] is False
-    assert result["answer"] == "返青期保持浅水层。"
+    assert "返青期保持浅水层" in result["answer"]
     assert "水稻分阶段水分管理" in calls[0][0]
-    assert calls[0][1]["max_new_tokens"] > 0
+    assert "结合用户问题" in calls[0][0]
+    assert calls[0][1]["max_new_tokens"] == 256
 
 
 def test_fallback_when_local_model_is_unavailable(monkeypatch):
@@ -122,14 +123,16 @@ def test_v2_rag_answer_api(client, monkeypatch):
         "score": 0.03, "source": "both",
     }])
     monkeypatch.setattr(
-        rag_service.local_llm_service, "generate", lambda _prompt, **_kwargs: "1",
+        rag_service.local_llm_service,
+        "generate",
+        lambda _prompt, **_kwargs: "请先观察叶片正反面，并结合当地植保建议处理。",
     )
     response = client.post("/api/v2/rag/answer", json={"query": "叶子发黄起黑斑"})
     assert response.status_code == 200, response.text
     result = response.json()
     assert set(result) == {"answer", "sources", "fallback"}
     assert result["fallback"] is False
-    assert result["answer"] == "按资料巡查。"
+    assert result["answer"] == "请先观察叶片正反面，并结合当地植保建议处理。"
 
 
 def test_v2_answer_local_model_failure_is_200(client, monkeypatch):
@@ -145,5 +148,5 @@ def test_default_local_llm_settings(monkeypatch):
     for name in ("LOCAL_LLM_DEVICE",):
         monkeypatch.delenv(name, raising=False)
     settings = Settings(_env_file=None)
-    assert settings.local_llm_device == "NPU"
-    assert settings.local_llm_model_path.name == "qwen2.5-1.5b-instruct-int4-ov"
+    assert settings.local_llm_device == "CPU"
+    assert settings.local_llm_model_path.name == "qwen3.5-0.8b-int4-ov"

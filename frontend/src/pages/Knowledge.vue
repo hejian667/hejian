@@ -75,13 +75,13 @@ onMounted(search)
       <h2><BookOpen :size="18" />农技资料</h2>
       <span v-if="!loading && !errorMessage">{{ visibleItems.length }} 条</span>
     </div>
-    <p v-if="loading" class="panel knowledge-empty" role="status">正在加载资料…</p>
-    <div v-else-if="errorMessage" class="panel knowledge-empty" role="alert">
+    <p v-if="loading" class="panel knowledge-empty is-loading" role="status">正在加载资料…</p>
+    <div v-else-if="errorMessage" class="panel knowledge-empty is-error" role="alert">
       <p>{{ errorMessage }}</p>
       <button type="button" class="secondary-button" @click="search">重新加载</button>
     </div>
     <div v-else-if="!visibleItems.length" class="panel knowledge-empty">
-      <Sprout :size="26" />
+      <Sprout :size="26" class="state-icon" />
       <p>没有找到相关资料，试试其他作物或主题。</p>
       <button type="button" class="secondary-button" @click="clearSearch">查看全部资料</button>
     </div>
@@ -98,28 +98,67 @@ onMounted(search)
 </template>
 
 <style scoped>
-.knowledge-search { padding: 18px; }
-.search-form label { display: block; margin-bottom: 8px; color: var(--heading); font-size: 13px; font-weight: 700; }
-.search-controls { display: flex; gap: 8px; }
-.search-input { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; border: 1px solid #dbe7da; border-radius: 8px; color: #738779; }
-.search-input:focus-within { border-color: #739a7c; }
-.search-input input { flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--heading); font-size: 13px; }
-.category-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
-.category-list button { padding: 6px 11px; border: 1px solid #e2ebe1; border-radius: 20px; background: #f7f9f6; color: #546b5a; font-size: 12px; }
-.category-list button[aria-pressed="true"] { border-color: #316a4d; background: #eaf3e8; color: #285b3d; font-weight: 700; }
-.knowledge-heading { display: flex; align-items: center; justify-content: space-between; margin: 23px 0 11px; color: #6b7f70; font-size: 12px; }
-.knowledge-heading h2 { display: flex; align-items: center; gap: 8px; color: var(--heading); font-size: 16px; }
-.knowledge-heading svg { color: #4e7859; }
-.knowledge-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
-.knowledge-card { padding: 17px; }
-.category-label { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #edf5e9; color: #477052; font-size: 10px; font-weight: 700; }
-.knowledge-card h3 { margin: 10px 0 8px; color: var(--heading); font-size: 16px; line-height: 1.4; }
-.summary, .scope { color: #496255; font-size: 13px; line-height: 1.75; }
-.scope { margin-top: 10px; color: #718076; font-size: 11px; }
-.scope strong { margin-right: 7px; color: #526a59; }
-.knowledge-empty { display: grid; justify-items: center; gap: 12px; padding: 35px 15px; color: #657a6c; font-size: 13px; text-align: center; }
+.knowledge-search { padding: var(--space-5); }
+.search-form label { display: block; margin-bottom: var(--space-2); color: var(--ink); font-size: var(--text-sm); font-weight: 700; }
+.search-controls { display: flex; gap: var(--space-2); }
+.search-input {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-3);
+  transition: border-color var(--transition);
+}
+.search-input:hover { border-color: #b4c8b7; }
+.search-input:focus-within { border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 1px; }
+.search-input input { flex: 1; min-width: 0; height: calc(var(--control-h) - 2px); padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: var(--text-sm); }
+.search-input input::placeholder { color: var(--ink-4); }
+.category-list { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.category-list button {
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface-muted);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+.category-list button:hover { background: var(--brand-soft); border-color: #b9d0bb; }
+.category-list button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 700; }
+.knowledge-heading { display: flex; align-items: center; justify-content: space-between; margin: var(--space-6) 0 var(--space-3); color: var(--ink-3); font-size: var(--text-xs); }
+.knowledge-heading h2 { display: flex; align-items: center; gap: var(--space-2); color: var(--ink); font-size: var(--text-lg); }
+.knowledge-heading svg { color: var(--brand); }
+.knowledge-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.knowledge-card { display: flex; flex-direction: column; padding: var(--space-5); transition: border-color var(--transition); }
+.knowledge-card:hover { border-color: var(--border-strong); }
+.category-label {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+.knowledge-card h3 { margin: var(--space-3) 0 var(--space-2); color: var(--ink); font-size: var(--text-lg); line-height: 1.4; }
+.summary, .scope { color: var(--ink-2); font-size: var(--text-sm); line-height: var(--leading-relaxed); }
+.scope { margin-top: var(--space-3); color: var(--ink-3); font-size: var(--text-xs); }
+.scope strong { margin-right: 7px; color: var(--ink-2); }
+.knowledge-empty { gap: var(--space-3); padding: var(--space-7) var(--space-4); }
+.knowledge-empty.is-error { color: var(--danger); }
 @media (max-width: 740px) {
-  .knowledge-grid { grid-template-columns: minmax(0, 1fr); }
-  .knowledge-search, .knowledge-card { padding: 14px; }
+  .knowledge-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .knowledge-search, .knowledge-card { padding: var(--space-4); }
+}
+@media (max-width: 420px) {
+  .search-controls { flex-direction: column; align-items: stretch; }
+  .search-controls .primary-button { width: 100%; }
 }
 </style>

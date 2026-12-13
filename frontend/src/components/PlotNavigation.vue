@@ -93,11 +93,11 @@ function close() {
       </select>
       <span v-if="activePlot" class="subtle plot-type">{{ plotKinds[activePlot.kind] }}</span>
     </div>
-    <button v-if="workspace.plotStatus === 'error'" class="secondary-button" type="button"
+    <button v-if="workspace.plotStatus === 'error'" class="secondary-button button-sm" type="button"
       :disabled="workspace.plotLoading" @click="refreshPlots()">
       {{ workspace.plotLoading ? '正在重试…' : '重试加载地块' }}
     </button>
-    <button v-else type="button" class="secondary-button manage-plots" :disabled="workspace.plotStatus !== 'ready'" @click="open">
+    <button v-else type="button" class="secondary-button button-sm manage-plots" :disabled="workspace.plotStatus !== 'ready'" @click="open">
       <Settings2 :size="16" />地块管理
     </button>
     <p v-if="workspace.plotError" class="form-error plot-load-error" role="status">{{ workspace.plotError }}</p>
@@ -184,43 +184,56 @@ function close() {
 
 <style scoped>
 .plot-navigation {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px;
-  padding: 8px clamp(20px, 2.25vw, 36px); background: #fcfdfb; border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) clamp(16px, 2.25vw, 36px);
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
 }
-.plot-picker { min-width: 0; display: flex; align-items: center; gap: 8px; color: #35634b; }
-.plot-picker label { color: var(--heading); font-size: 12px; font-weight: 700; white-space: nowrap; }
-.plot-picker select { min-width: 0; width: clamp(112px, 18vw, 240px); min-height: 34px; padding: 4px 8px; }
-.plot-picker select, .plot-editor select { border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--heading); }
-.plot-navigation .secondary-button { min-height: 34px; white-space: nowrap; }
+.plot-picker { min-width: 0; display: flex; align-items: center; gap: var(--space-2); color: var(--brand); }
+.plot-picker label { color: var(--ink); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+.plot-picker select {
+  min-width: 0;
+  width: clamp(112px, 18vw, 240px);
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-xs);
+}
 .plot-load-error { flex-basis: 100%; }
 .plot-type { white-space: nowrap; }
-.plot-dialog { width: min(590px, calc(100vw - 24px)); max-height: calc(100dvh - 30px); padding: 0; color: var(--heading); }
+.plot-dialog { width: min(590px, calc(100vw - 24px)); max-height: calc(100dvh - 30px); padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--ink-2); box-shadow: var(--shadow-lg); }
 .plot-dialog[open] { display: flex; flex-direction: column; }
-.plot-dialog-header { margin: 0; padding: 13px 18px; border-bottom: 1px solid var(--line); }
-.plot-dialog-header h2 { font-size: 18px; }
-.plot-dialog-content { min-height: 0; overflow: auto; padding: 16px 18px; }
-.plot-list-heading, .plot-row, .plot-row-actions, .plot-editor-actions, .plot-confirm {
-  display: flex; align-items: center; gap: 8px;
-}
+.plot-dialog-header { margin: 0; padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border); }
+.plot-dialog-header h2 { font-size: var(--text-xl); }
+.plot-dialog-content { min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5); }
+.plot-list-heading, .plot-row, .plot-row-actions, .plot-editor-actions, .plot-confirm { display: flex; align-items: center; gap: var(--space-2); }
 .plot-list-heading, .plot-row { justify-content: space-between; }
-.plot-list-heading h3, .plot-editor h3 { font-size: 15px; }
-.plot-list { display: grid; gap: 6px; padding: 0; margin: 13px 0 0; list-style: none; }
-.plot-list li { border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; }
+.plot-list-heading h3, .plot-editor h3 { color: var(--ink); font-size: var(--text-md); }
+.plot-list { display: grid; gap: var(--space-2); padding: 0; margin: var(--space-3) 0 0; list-style: none; }
+.plot-list li { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--space-3); }
 .plot-label { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
-.plot-label strong { font-size: 14px; }
-.plot-label span { font-size: 12px; color: var(--muted); }
-.delete-button { color: #963f33; }
-.plot-confirm { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 9px; flex-wrap: wrap; }
-.plot-confirm p { flex: 1 1 160px; color: #843e34; font-size: 12px; }
-.plot-editor { display: grid; gap: 12px; }
-.plot-editor fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.plot-label strong { color: var(--ink); font-size: var(--text-md); }
+.plot-label span { color: var(--ink-3); font-size: var(--text-xs); }
+.delete-button { color: var(--danger); }
+.plot-confirm { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-3); flex-wrap: wrap; }
+.plot-confirm p { flex: 1 1 160px; color: var(--danger); font-size: var(--text-xs); }
+.plot-editor { display: grid; gap: var(--space-3); }
+.plot-editor fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .plot-name { grid-column: 1 / -1; }
 .plot-editor-actions { justify-content: end; }
-.plot-error { margin-top: 10px; }
+.plot-error { margin-top: var(--space-3); }
 @media (max-width: 680px) {
-  .plot-navigation { padding: 7px 11px; }
-  .plot-navigation .secondary-button { padding-inline: 7px; }
+  .plot-navigation { padding: var(--space-2) var(--space-3); }
   .plot-type { display: none; }
-  .plot-picker { gap: 5px; }
+  .plot-picker { gap: 6px; }
+  .plot-picker select { flex: 1; width: auto; }
+  .plot-dialog-header, .plot-dialog-content { padding-inline: var(--space-3); }
 }
 </style>

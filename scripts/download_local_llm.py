@@ -1,4 +1,4 @@
-"""Download the pinned OpenVINO INT4 Chinese assistant model for offline use."""
+"""Download the pinned Qwen3.5 0.8B INT4 OpenVINO model for offline use."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ if str(ROOT) not in sys.path:
 
 from huggingface_hub import snapshot_download
 
-MODEL_REPOSITORY = "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov"
-MODEL_REVISION = "4d14c299e35d8b74e3471f9e92bd1377fae50736"
-MODEL_DIRECTORY = ROOT / "models" / "qwen2.5-1.5b-instruct-int4-ov"
+MODEL_REPOSITORY = "OpenVINO/Qwen3.5-0.8B-int4-ov"
+MODEL_REVISION = "c509b52e248feaa93aaeb51adf4f340b43422aee"
+MODEL_DIRECTORY = ROOT / "models" / "qwen3.5-0.8b-int4-ov"
 
 
 def main() -> int:
@@ -27,14 +27,23 @@ def main() -> int:
     except Exception as error:
         print(f"本地问答模型下载失败：{error}", file=sys.stderr)
         print(
-            "请在可联网环境重试，然后保留 models/qwen2.5-1.5b-instruct-int4-ov/ "
+            "请在可联网环境重试，然后保留 models/qwen3.5-0.8b-int4-ov/ "
             "目录供离线推理使用。",
             file=sys.stderr,
         )
         return 1
 
-    required = ("openvino_model.xml", "openvino_model.bin", "tokenizer_config.json")
-    missing = [name for name in required if not (MODEL_DIRECTORY / name).is_file()]
+    required = (
+        "openvino_language_model.xml",
+        "openvino_language_model.bin",
+        "openvino_tokenizer.xml",
+        "openvino_tokenizer.bin",
+        "tokenizer_config.json",
+    )
+    missing = [
+        name for name in required
+        if not (MODEL_DIRECTORY / name).is_file() or (MODEL_DIRECTORY / name).stat().st_size == 0
+    ]
     if missing:
         print(f"模型文件不完整，缺少：{', '.join(missing)}", file=sys.stderr)
         return 1

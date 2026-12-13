@@ -16,9 +16,12 @@ firmware/include/secrets.h
 models/*.pth
 models/*.onnx
 models/qwen2.5-1.5b-instruct-int4-ov/
+models/qwen3.5-0.8b-int4-ov/
 *.zip
 data/PlantVillage/
 data/split/
 data/index/
 data/cache/
-
+# Local Qwen model exports are large and stay out of Git.
+models/qwen3.5-0.8b-int4-sym-ov/
+models/qwen3.5-0.8b-int8-ov/

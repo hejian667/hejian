@@ -5,7 +5,7 @@
 - 用项目虚拟环境运行 `scripts/start-platform.ps1 -NoBrowser`，浏览器打开本机地址，再进入「AI 实验室」。
 - 确认 `backend/models/crop_yield.pkl`、`data/index/`、`data/cache/fastembed/` 存在；访问 `/api/health` 确认平台在线。
 - 当前已准备 38 类 PlantVillage 模型 `models/plant_disease_mnv3.pth`（约 6.36 MB）与类别映射，test accuracy 为 92.87%，验证 accuracy 为 93.33%。模型仅在彩排电脑的本地 `models/` 目录，未提交 Git。正式服务用 Python 3.11 启动，并访问 `/api/v2/diagnose/health` 确认 `model_loaded: true`。
-- 准备 `models/qwen2.5-1.5b-instruct-int4-ov/`、`data/index/` 与 `data/cache/fastembed/`，访问 `/api/assistant/status` 确认模型文件就绪；完成一次问答后确认状态栏显示实际运行设备，再断网彩排。
+- 准备 `models/qwen3.5-0.8b-int4-ov/`、`data/index/` 与 `data/cache/fastembed/`，访问 `/api/assistant/status` 确认模型文件就绪；当前固定由 CPU 推理，状态中须显示 `requested_device: CPU`、首次问答后 `active_device: CPU`。
 - 当前 `firmware/model.h` 也未生成。检查三项现场必做动作之前，确认已提供带 `poor/ok/good` 标签的肥力数据并通过 TinyML 导出、烧录和板上检查。
 - 全屏打开「监测总览」并准备「AI 实验室」标签页；拍摄一张健康叶片与一张病叶照片，分别放入本机演示目录。
 

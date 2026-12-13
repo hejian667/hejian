@@ -56,6 +56,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app-shell">
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
     <aside class="sidebar">
       <RouterLink to="/" class="brand" aria-label="禾见首页">
         <img src="/favicon.svg" alt="" width="40" height="40">
@@ -100,7 +101,7 @@ onUnmounted(() => {
         </div>
       </header>
       <PlotNavigation />
-      <main class="page-content" id="main-content">
+      <main class="page-content" id="main-content" tabindex="-1">
         <div v-if="failedNavigation" class="notice navigation-error" role="alert">
           <span>暂时无法加载「{{ failedNavigation.name }}」。</span>
           <a :href="failedNavigation.href" class="secondary-button" target="_blank" rel="noopener">
