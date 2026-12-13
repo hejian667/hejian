@@ -26,7 +26,7 @@ def main():
     os.environ.update({
         key: value for key, value in compose_env.items()
         if key and value is not None and key.startswith(
-            ("AGRI_MQTT_", "AGRI_DEVICES", "AGRI_EMQX_")
+            ("AGRI_MQTT_", "AGRI_DEVICES", "AGRI_SIMULATOR_DEVICES", "AGRI_EMQX_")
         )
     })
     try:
@@ -45,7 +45,7 @@ def main():
     if len(users) != 2:
         raise SystemExit("ESP32 与后端必须使用不同的 MQTT 用户名。")
     if any(not re.fullmatch(DEVICE_PATTERN, device) for device in settings.device_ids):
-        raise SystemExit("AGRI_DEVICES 含无效设备编号。")
+        raise SystemExit("AGRI_DEVICES 或 AGRI_SIMULATOR_DEVICES 含无效设备编号。")
     if any(not re.fullmatch(USERNAME_PATTERN, user) for user in users):
         raise SystemExit("ESP32 和后端 MQTT 用户名只能使用 3–48 位 ASCII 安全字符。")
     secrets = (*users.values(), settings.emqx_dashboard_password, settings.emqx_node_cookie)
@@ -146,7 +146,7 @@ listeners.ssl.default {{
         GENERATED / "base.hocon": base_hocon,
         GENERATED / "auth-built-in-db-bootstrap.csv": rows.getvalue(),
         GENERATED / "acl.conf": (
-            "%% Generated from AGRI_DEVICES and AGRI_MQTT_* in .env.local.\n"
+            "%% Generated from AGRI_DEVICES, AGRI_SIMULATOR_DEVICES and AGRI_MQTT_* in .env.local.\n"
             + "\n".join(permissions) + "\n"
         ),
     }

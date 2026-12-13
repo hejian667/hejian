@@ -1,7 +1,7 @@
 <script setup>
 import { onDeactivated, onUnmounted, reactive, ref, shallowRef } from 'vue'
 import { ArrowDownToLine, MapPin, SlidersHorizontal, X } from '@lucide/vue'
-import { activePlot, api, cropName, dateLabel, monitorMode, predictionMetrics, sourceNames, workspace } from '../data'
+import { activePlot, api, cropName, dateLabel, predictionMetrics, sourceLabel, sourceNames, workspace } from '../data'
 
 const props = defineProps({
   modelValue: { type: Object, default: null },
@@ -14,7 +14,7 @@ const error = ref('')
 const dialogError = ref('')
 const selected = shallowRef(null)
 const form = reactive({ source: 'manual', crop: '', region: '', device: '', plot: null, values: {} })
-const sourceOptions = ['manual', 'hardware', 'simulated']
+const sourceOptions = ['manual', 'hardware']
 const life = new AbortController()
 
 async function loadField(source, device, predictionId, plot = activePlot.value) {
@@ -30,9 +30,8 @@ async function attachCurrent(predictionId) {
   loading.value = true
   error.value = ''
   try {
-    const source = monitorMode.value === 'simulated' ? 'simulated' : 'auto'
     const plotId = activePlot.value?.id
-    const field = await loadField(source, workspace.device, predictionId)
+    const field = await loadField('hardware', workspace.device, predictionId)
     if (!predictionId && activePlot.value?.id !== plotId) return
     if (props.modelValue?.source === field.source && props.modelValue.plot_id === field.plot_id && !predictionId) {
       field.crop = props.modelValue.crop
@@ -148,8 +147,9 @@ onUnmounted(() => life.abort())
             <label class="field">
               <span>参数来源</span>
               <select v-model="form.source" @change="changeSource">
-                <option v-for="source in sourceOptions" :key="source" :value="source"
-                  :disabled="source === 'hardware' && form.plot && !form.plot.device_id">{{ sourceNames[source] }}</option>
+                <option v-for="source in sourceOptions" :key="source" :value="source">
+                  {{ source === 'hardware' ? sourceLabel(source, selected?.device_id || form.plot?.device_id || form.device) : sourceNames[source] }}
+                </option>
               </select>
             </label>
             <label v-if="form.source === 'hardware' && !form.plot" class="field">
@@ -164,7 +164,7 @@ onUnmounted(() => life.abort())
             </button>
           </div>
           <p v-if="selected" class="field-selected">
-            {{ sourceNames[selected.source] }}
+            {{ sourceLabel(selected.source, selected.device_id) }}
             <template v-if="selected.device_id && selected.source === 'hardware'"> · {{ selected.device_id }}</template>
             <template v-if="selected.sampled_at"> · {{ dateLabel(selected.sampled_at) }}</template>
             <template v-if="selected.suggested_crop"> · 推荐候选 {{ cropName(selected.suggested_crop) }}</template>

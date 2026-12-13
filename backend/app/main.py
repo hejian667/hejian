@@ -89,6 +89,7 @@ def health(request: Request):
     return ApiResponse(data={
         "status": "ok",
         "device_ids": settings.device_ids,
+        "virtual_device_ids": settings.virtual_device_ids,
         "hardware_configured": telemetry.ingestor is not None,
         "broker_connected": telemetry.connected,
         "stale_seconds": settings.stale_seconds,
