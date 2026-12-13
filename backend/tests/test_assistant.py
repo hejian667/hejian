@@ -425,7 +425,20 @@ def test_legacy_cloud_settings_do_not_affect_local_photo_answer(make_client):
         assert requests == []
 
 
-def test_cloud_missing_endpoint_leaves_conversation_available(make_client):
+def test_cloud_missing_endpoint_leaves_conversation_available(make_client, monkeypatch):
+    from app.services import local_llm_service
+
+    # The test fixture stubs local generation, so mirror a ready model here;
+    # CI intentionally does not include the downloaded model weights.
+    monkeypatch.setattr(local_llm_service, "status", lambda: {
+        "ready": True,
+        "loaded": False,
+        "model": "test-local-model",
+        "device": "CPU",
+        "requested_device": "CPU",
+        "active_device": None,
+        "fallback_reason": None,
+    })
     with make_client(
         assistant_mode="cloud", assistant_model="vision-test", assistant_auth="none",
         transport=httpx.MockTransport(lambda _: pytest.fail("缺少地址时不应请求云端")),
