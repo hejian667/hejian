@@ -72,22 +72,23 @@ def _load_pipeline(*, force_cpu: bool = False):
         candidates: list[str] = []
         if force_cpu:
             candidates.append("CPU")
-        elif REQUESTED_DEVICE == "AUTO":
-            if "NPU" in available_devices:
-                candidates.extend(("NPU", "CPU"))
-            else:
-                candidates.append("CPU")
-                _DEVICE_FALLBACK_REASON = "当前设备没有可用 NPU，已使用 CPU"
-        elif REQUESTED_DEVICE == "NPU":
-            if "NPU" in available_devices:
-                candidates.append("NPU")
-            else:
-                _DEVICE_FALLBACK_REASON = "当前设备没有可用 NPU，已尝试回退到 CPU"
-            candidates.append("CPU")
         elif REQUESTED_DEVICE == "CPU":
             candidates.append("CPU")
         else:
-            raise ValueError("LOCAL_LLM_DEVICE 仅支持 NPU、CPU 或 AUTO")
+            preference = {
+                "GPU": ("GPU", "CPU"),
+                "NPU": ("NPU", "GPU", "CPU"),
+                "AUTO": ("GPU", "NPU", "CPU"),
+            }[REQUESTED_DEVICE]
+            candidates.extend(device for device in preference if device in available_devices)
+            if "CPU" not in candidates:
+                candidates.append("CPU")
+            if REQUESTED_DEVICE == "NPU" and "NPU" not in available_devices:
+                _DEVICE_FALLBACK_REASON = (
+                    "当前设备没有可用 Intel NPU，已尝试 GPU 和 CPU"
+                )
+            elif REQUESTED_DEVICE == "GPU" and "GPU" not in available_devices:
+                _DEVICE_FALLBACK_REASON = "OpenVINO 未检测到 GPU，已回退到 CPU"
 
         last_error: Exception | None = None
         for device in dict.fromkeys(candidates):
@@ -95,9 +96,9 @@ def _load_pipeline(*, force_cpu: bool = False):
                 log.info("正在加载本地问答模型：%s，设备 %s", MODEL_NAME, device)
                 _PIPELINE = ov_genai.LLMPipeline(str(MODEL_PATH), device)
                 _ACTIVE_DEVICE = device
-                if device == "CPU" and REQUESTED_DEVICE in {"NPU", "AUTO"}:
+                if device == "CPU" and REQUESTED_DEVICE in {"NPU", "GPU", "AUTO"}:
                     _DEVICE_FALLBACK_REASON = (
-                        _DEVICE_FALLBACK_REASON or "NPU 不可用，当前使用 CPU"
+                        _DEVICE_FALLBACK_REASON or "加速设备不可用，当前使用 CPU"
                     )
                 else:
                     _DEVICE_FALLBACK_REASON = None
@@ -105,8 +106,8 @@ def _load_pipeline(*, force_cpu: bool = False):
                 return _PIPELINE
             except Exception as error:
                 last_error = error
-                if device == "NPU":
-                    _DEVICE_FALLBACK_REASON = "NPU 加载失败，已尝试回退到 CPU"
+                if device in {"NPU", "GPU"}:
+                    _DEVICE_FALLBACK_REASON = f"{device} 加载失败，正在尝试其它设备"
                 log.warning(
                     "OpenVINO %s 加载本地问答模型失败 (%s)",
                     device,
@@ -114,7 +115,7 @@ def _load_pipeline(*, force_cpu: bool = False):
                 )
         if last_error is not None:
             _DEVICE_FALLBACK_REASON = "本地模型未能在目标设备或 CPU 上加载"
-        raise RuntimeError("本地问答模型无法在 NPU 或 CPU 上加载") from last_error
+        raise RuntimeError("本地问答模型无法在所选加速设备或 CPU 上加载") from last_error
 
 
 def generate(prompt: str, *, max_new_tokens: int = MAX_NEW_TOKENS) -> str:
@@ -131,13 +132,14 @@ def generate(prompt: str, *, max_new_tokens: int = MAX_NEW_TOKENS) -> str:
                 do_sample=False,
             )
         except Exception:
-            if _ACTIVE_DEVICE != "NPU" or REQUESTED_DEVICE == "CPU":
+            if _ACTIVE_DEVICE not in {"NPU", "GPU"} or REQUESTED_DEVICE == "CPU":
                 raise
-            log.warning("NPU 首次生成失败，尝试在 CPU 上重新运行本地模型")
+            failed_device = _ACTIVE_DEVICE
+            log.warning("%s 首次生成失败，尝试在 CPU 上重新运行本地模型", failed_device)
             with _PIPELINE_LOCK:
                 _PIPELINE = None
                 _ACTIVE_DEVICE = None
-                _DEVICE_FALLBACK_REASON = "NPU 推理失败，已尝试回退到 CPU"
+                _DEVICE_FALLBACK_REASON = f"{failed_device} 推理失败，已尝试回退到 CPU"
             pipeline = _load_pipeline(force_cpu=True)
             result = pipeline.generate(
                 prompt,

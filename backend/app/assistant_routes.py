@@ -25,7 +25,7 @@ from .schemas import ApiResponse, DeviceId, PlotId, PredictionId, PredictionResu
 from .sessions import current_session
 from .telemetry import simulated_sample, simulation_device_id, simulation_time
 from .telemetry_routes import hardware_reading, telemetry_target
-from app.services import local_assistant, local_llm_service
+from app.services import disease_service, local_assistant, local_llm_service
 
 HISTORY_TURNS = 6
 MAX_REQUEST_BYTES = MAX_ENCODED_PHOTO + 32768
@@ -202,6 +202,7 @@ def assistant_status():
         mode="local" if model["ready"] and not runtime_failed else "knowledge",
         model=model["model"] if model["ready"] else None,
         model_ready=bool(model["ready"]),
+        leaf_model_ready=disease_service.model_files_ready(),
         loaded=bool(model["loaded"]),
         requested_device=model["requested_device"],
         active_device=model["active_device"],

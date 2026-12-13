@@ -181,11 +181,11 @@ def test_demo_history_photos_and_date_filters_are_account_scoped(make_client):
         assert status["mode"] in {"local", "knowledge"}
         assert isinstance(status["model_ready"], bool)
         assert isinstance(status["loaded"], bool)
-        assert status["active_device"] in {None, "NPU", "CPU"}
+        assert status["active_device"] in {None, "NPU", "GPU", "CPU"}
         if status["loaded"]:
-            assert status["active_device"] in {"NPU", "CPU"}
+            assert status["active_device"] in {"NPU", "GPU", "CPU"}
         if status["model_ready"]:
-            assert status["requested_device"] in {"NPU", "CPU", "AUTO"}
+            assert status["requested_device"] in {"NPU", "GPU", "CPU", "AUTO"}
         assert client.get("/api/assistant/conversations").status_code == 401
         assert client.post("/api/assistant/turns", json={"text": "如何浇水？"}).status_code == 401
         register(client, "grower")

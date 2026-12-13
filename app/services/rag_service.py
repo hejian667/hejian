@@ -7,12 +7,14 @@ import logging
 import pickle
 import re
 import threading
+from difflib import SequenceMatcher
 
 import numpy as np
 from fastembed import TextEmbedding
 
 from app.services import local_llm_service
 from app.services.rag_documents import tokenize_chinese
+from backend.app.agricultural_knowledge import find_knowledge, load_agricultural_knowledge
 from backend.app.config import ROOT
 
 log = logging.getLogger(__name__)
@@ -152,55 +154,105 @@ def retrieve(query: str, top_k: int = 5) -> list[dict]:
 def _template_answer(results: list[dict]) -> str:
     lines = ["【检索结果】"]
     if not results:
-        lines.append("本地知识库中没有检索到相关条目。")
+        lines.append("本地资料不足以回答这个问题。请补充作物名称、生育期或具体症状。")
     for index, item in enumerate(results[:3], start=1):
-        lines.append(f"{index}. {item['title']}\n{item['content']}")
+        lines.append(f"{index}. {item['title']}\n{_excerpt(item)}")
     return "\n\n".join(lines)
+
+
+def _excerpt(item: dict) -> str:
+    lines = item["content"].splitlines()
+    return "\n".join(line for line in lines if line.startswith(("适用范围：", "摘要："))) or item["content"]
+
+
+def _summary(item: dict) -> str:
+    return next(
+        (line.removeprefix("摘要：") for line in item["content"].splitlines() if line.startswith("摘要：")),
+        item["content"],
+    )
+
+
+def _matching_crops(query: str, results: list[dict]) -> list[dict]:
+    crops = {entry.item.id: entry.crops for entry in load_agricultural_knowledge()}
+    normalized = query.casefold()
+    mentioned = {name for names in crops.values() for name in names if name in normalized}
+    if not mentioned:
+        return results
+    return [doc for doc in results if not crops.get(doc["id"]) or crops[doc["id"]] & mentioned]
 
 
 def _local_llm_answer(query: str, results: list[dict]) -> tuple[str, list[dict]]:
     candidates = results[:3]
-    snippets = []
-    for index, item in enumerate(candidates, start=1):
-        summary = next(
-            (line.removeprefix("摘要：") for line in item["content"].splitlines() if line.startswith("摘要：")),
-            item["content"],
-        )
-        snippets.append(f"[{index}] {item['title']}：{summary}")
+    if not candidates:
+        return "", []
+    snippets = "\n\n".join(
+        f"[{index}] {item['title']}\n{_excerpt(item)}" for index, item in enumerate(candidates, start=1)
+    )
+    question = query.replace("<|", "").replace("|>", "")
     prompt = (
         "<|im_start|>system\n"
-        "你是农业知识检索排序器。根据问题，从候选资料中选出最相关的一条。"
-        "只输出该条前面的编号数字；没有相关资料时只输出0。禁止输出解释或其它文字。"
+        "你是农业资料编辑。根据问题，选取相关资料中的原句，给出有针对性的简短中文回答。"
         "<|im_end|>\n"
         "<|im_start|>user\n"
-        f"问题：{query}\n"
-        f"候选资料：\n{chr(10).join(snippets) if snippets else '没有候选资料。'}\n"
+        f"问题：{question}\n参考资料：\n{snippets}\n"
+        "请用资料中的2至3句话回答问题，优先摘取具体建议。不得增加药名和数字。"
+        "用[编号]标明每段话的来源，例如：[1] 具体建议。没有相关资料只输出0。"
         "<|im_end|>\n"
         "<|im_start|>assistant\n"
     )
-    generated = local_llm_service.generate(prompt, max_new_tokens=8).strip()
-    match = re.fullmatch(r"\[?([0-3])\]?[.。]?", generated)
-    if match is None:
-        raise ValueError("本地模型没有返回有效的知识条目编号")
-    selected = int(match[1])
-    if selected == 0 or selected > len(candidates):
-        raise ValueError("本地知识库没有可直接回答的相关条目")
+    generated = local_llm_service.generate(prompt, max_new_tokens=180).strip()
+    if re.fullmatch(r"\[?0\]?[.。]?", generated):
+        return "", []
+    if match := re.fullmatch(r"(\d+)[.。]?", generated):
+        generated = f"[{match[1]}]"
+    citations = re.compile(r"[\[【](\d+)[\]】]")
+    indices = list(dict.fromkeys(int(n) for n in citations.findall(generated)))
+    if any(i < 1 or i > len(candidates) for i in indices):
+        raise ValueError("本地回答引用编号越界")
+    text = citations.sub("", generated).strip()
+    if re.search(r"[\[\]【】]|https?://|<\|", text):
+        raise ValueError("本地回答含有未核对的引用")
 
-    document = candidates[selected - 1]
-    summary = next(
-        (line.removeprefix("摘要：") for line in document["content"].splitlines() if line.startswith("摘要：")),
-        document["content"],
-    )
-    return summary, [document]
+    # 小模型偶尔省略编号或改写原文。只展示能在候选资料中定位到的原句。
+    documents = [candidates[i - 1] for i in indices] if indices else candidates
+    sentences: list[str] = []
+    sources: list[dict] = []
+    matcher = SequenceMatcher(None, "", text, autojunk=False)
+    for doc in documents:
+        summary = _summary(doc)
+        matches = []
+        for line in re.split(r"(?<=。)", summary):
+            if not line:
+                continue
+            matcher.set_seq1(line)
+            # 连续相同的短句可以定位到原文，避免仅凭作物名或病名推断来源。
+            if matcher.find_longest_match().size >= min(8, len(line)):
+                matches.append(line)
+        if not matches and indices and (not text or doc["title"] in text):
+            matches = [summary]
+        if matches:
+            sentences.extend(matches[:3 - len(sentences)])
+            sources.append(doc)
+        if len(sentences) == 3:
+            break
+    if not sentences:
+        raise ValueError("本地回答缺少可核对的原文")
+    return "".join(sentences), sources
 
 
 def answer(query: str, top_k: int = 5) -> dict:
     try:
-        results = retrieve(query, top_k=top_k)
+        results = _matching_crops(query, retrieve(query, top_k=top_k))
     except IndexUnavailable as error:
+        log.warning("本地混合索引不可用，使用农技条目匹配 (%s)", error)
+        matches = [
+            {"id": entry.id, "title": entry.title, "content": f"适用范围：{entry.scope}\n摘要：{entry.summary}",
+             "score": 0.0, "source": "keyword"}
+            for entry in find_knowledge(query)[:min(3, top_k)]
+        ]
         return {
-            "answer": f"【检索结果】\n{error}",
-            "sources": [],
+            "answer": "本地索引暂不可用，已按关键词匹配。\n" + _template_answer(matches),
+            "sources": matches,
             "fallback": True,
         }
 
@@ -210,12 +262,14 @@ def answer(query: str, top_k: int = 5) -> dict:
             generated, answer_sources = selected
         else:  # Allows lightweight in-process test and extension adapters.
             generated, answer_sources = selected, results
+        if not generated:
+            return {"answer": _template_answer([]), "sources": [], "fallback": True}
         return {"answer": generated, "sources": answer_sources, "fallback": False}
     except Exception as error:
-        log.warning("本地 OpenVINO 模型不可用，改用检索模板 (%s)", type(error).__name__)
+        log.warning("本地模型生成或引用核对失败，改用检索模板 (%s)", type(error).__name__)
 
     return {
         "answer": _template_answer(results),
-        "sources": results,
+        "sources": results[:3],
         "fallback": True,
     }

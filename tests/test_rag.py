@@ -145,5 +145,5 @@ def test_default_local_llm_settings(monkeypatch):
     for name in ("LOCAL_LLM_DEVICE",):
         monkeypatch.delenv(name, raising=False)
     settings = Settings(_env_file=None)
-    assert settings.local_llm_device == "NPU"
+    assert settings.local_llm_device == "GPU"
     assert settings.local_llm_model_path.name == "qwen2.5-1.5b-instruct-int4-ov"

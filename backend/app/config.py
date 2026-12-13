@@ -18,7 +18,7 @@ HEADER_NAME_PATTERN = r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 AssistantProtocol = Literal["openai_chat", "openai_responses", "anthropic", "gemini", "gemini_interactions", "ollama"]
 AssistantAuth = Literal["auto", "bearer", "header", "none"]
 AssistantSystemRole = Literal["system", "developer"]
-LocalLLMDevice = Literal["NPU", "CPU", "AUTO"]
+LocalLLMDevice = Literal["NPU", "GPU", "CPU", "AUTO"]
 ASSISTANT_TRANSPORT_HEADERS = {"host", "content-length", "transfer-encoding", "cookie", "proxy-authorization"}
 ASSISTANT_CREDENTIAL_PARAMS = {"key", "apikey", "accesstoken", "token", "authorization"}
 ASSISTANT_BODY_FIELDS = {
@@ -156,7 +156,7 @@ class Settings(BaseSettings, AssistantModelSettings):
         default=ROOT / "models" / "qwen2.5-1.5b-instruct-int4-ov",
         validation_alias="LOCAL_LLM_MODEL_PATH",
     )
-    local_llm_device: LocalLLMDevice = Field(default="NPU", validation_alias="LOCAL_LLM_DEVICE")
+    local_llm_device: LocalLLMDevice = Field(default="GPU", validation_alias="LOCAL_LLM_DEVICE")
     cookie_secure: bool = False
     session_days: int = Field(default=7, ge=1, le=30)
     assistant_connection_key: SecretStr = SecretStr("")

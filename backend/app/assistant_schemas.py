@@ -92,6 +92,12 @@ class TurnInput(BaseModel):
         return self
 
 
+class LeafCandidate(BaseModel):
+    label: ShortText
+    name: ShortText
+    prob: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
 class Diagnosis(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -99,6 +105,8 @@ class Diagnosis(BaseModel):
     severity: Literal["轻度", "中度", "重度", "无法判断"]
     confidence: Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)] | None
     evidence: FindingText
+    top3: list[LeafCandidate] = Field(default_factory=list, max_length=3)
+    heatmap_base64: str | None = Field(default=None, max_length=262144)
     agricultural_control: list[FindingText] = Field(min_length=1, max_length=6)
     chemical_control: list[FindingText] = Field(min_length=1, max_length=6)
     precautions: list[FindingText] = Field(min_length=1, max_length=6)
@@ -174,6 +182,7 @@ class AssistantStatus(BaseModel):
     mode: ReplyMode
     model: str | None
     model_ready: bool = False
+    leaf_model_ready: bool = False
     loaded: bool = False
     requested_device: str | None = None
     active_device: str | None = None

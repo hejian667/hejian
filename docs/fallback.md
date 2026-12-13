@@ -2,7 +2,7 @@
 
 ## 本地问答模型不可用
 
-问答使用 OpenVINO GenAI 在本机筛选本地知识条目，不使用 Ollama 或外部模型 API。模型文件缺失、依赖未安装、NPU 加载失败或 NPU 推理失败时，运行时尝试 CPU；若本地小模型仍不可用或无法选出相关条目，服务直接展示本地向量与 BM25 检索结果，`fallback=true`，接口仍返回 200。聊天状态会区分目标设备与实际设备，并显示 CPU 回退原因；模型文件或运行时不可用时显示“本地知识库回退”，气泡展示条目与官方来源。
+问答使用 OpenVINO GenAI 在本机提取农技资料要点。默认先尝试 GPU，加载或推理失败时回退 CPU。手动设为 NPU 时，按 NPU、GPU、CPU 顺序尝试。模型不可用或结果无法核对时，服务自动展示本地检索摘要和来源。混合索引不可用时按关键词匹配。问答接口用 `fallback=true` 标记回退，聊天页按每轮的实际回答来源显示标签。
 
 联网准备阶段运行 `python scripts/download_local_llm.py` 下载模型、运行 `python scripts/build_index.py` 构建索引。答辩前至少完成一次问答预热，再断开网络。
 
@@ -10,7 +10,7 @@
 
 `POST /api/v2/diagnose` 和诊断健康检查返回 503，提示“模型未就绪/本地病害模型未就绪”。诊断页保留上传的原图，在热力图位置显示占位图和提示文字；不生成虚构的 Top-3 或防治结果。把已训练权重和类别映射放入配置路径后重启服务，再检查 `/api/v2/diagnose/health`。
 
-当前默认路径为 `models/plant_disease_mnv3.pth` 和 `models/classes.json`。本次彩排环境已经安装这两个真实产物，`GET /api/v2/diagnose/health` 返回 `{"model_loaded":true}`；模型文件被 Git 忽略，迁移到其他演示电脑时必须单独复制。若迁移后健康检查返回 503，切换到本节占位流程。
+默认路径为 `models/plant_disease_mnv3.pth` 和 `models/classes.json`。权重文件被 Git 忽略，迁移演示电脑时需单独准备。健康检查返回 503 时，聊天页会注明未识别照片。内置样例按原始标注查询，用户上传照片需要配合文字描述。
 
 当前模型为 38 类 MobileNetV3，PlantVillage test accuracy 为 92.87%。它对番茄早疫病测试子集的准确率为 84%，现场只展示已验证的健康叶和早疫病样例，并把概率视为模型输出，不把它表述为田间诊断结论。
 
