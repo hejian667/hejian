@@ -11,14 +11,14 @@ import 'element-plus/es/components/input-number/style/css'
 import 'element-plus/es/components/select/style/css'
 import 'element-plus/es/components/option/style/css'
 import {
-  ArrowDown, ArrowRight, ClipboardList, FlaskConical, Keyboard, MessageSquare, RadioTower, Radar, SlidersHorizontal, Sprout, Wheat,
+  ArrowDown, ArrowRight, ClipboardList, Keyboard, MessageSquare, RadioTower, Radar, SlidersHorizontal, Sprout, Wheat,
 } from '@lucide/vue'
 import ParameterRadar from '../components/ParameterRadar.vue'
 import PlantingPlan from '../components/PlantingPlan.vue'
 import PredictionResult from '../components/PredictionResult.vue'
 import {
   activePlot, api, canUseMonitoring, cropName, dateLabel, manualPredictionMetrics, metrics, monitorLabels, pesticideMetric,
-  predictionMetrics, rainfallMetric, refreshProfile, selectDevice, sourceNames, timeLabel, workspace, yieldCrops,
+  predictionMetrics, rainfallMetric, refreshProfile, selectDevice, sourceLabel, timeLabel, workspace, yieldCrops,
 } from '../data'
 
 const boards = [
@@ -27,7 +27,6 @@ const boards = [
 ]
 const route = useRoute()
 const plotKey = computed(() => `${canUseMonitoring.value}:${activePlot.value?.id ?? ''}:${activePlot.value?.device_id ?? ''}`)
-const canReadHardware = computed(() => canUseMonitoring.value && activePlot.value?.mode !== 'simulated')
 const board = computed(() => route.query.kind === 'yield' ? boards[1] : boards[0])
 const isYield = computed(() => board.value.key === 'yield')
 const fieldGroups = computed(() => [
@@ -78,7 +77,7 @@ rules.crop = { required: true, message: '请选择作物种类' }
 const sampleLabel = computed(() => {
   if (!sample.value) return '手动录入'
   const { source, deviceId, sampledAt } = sample.value
-  return `${source === 'hardware' ? deviceId : '模拟采样'} · ${timeLabel(sampledAt)}`
+  return `${sourceLabel(source, deviceId)} · ${deviceId} · ${timeLabel(sampledAt)}`
 })
 const sampleHint = computed(() => {
   if (!sample.value) return ''
@@ -90,8 +89,8 @@ const sampleHint = computed(() => {
   return missing.length ? `请补填${missing.join('、')}。` : '提交时使用这条采样。'
 })
 
-async function fillFromSample(source) {
-  if (sending.value || !canUseMonitoring.value || (source === 'hardware' && !canReadHardware.value)) return
+async function fillFromSample() {
+  if (sending.value || !canUseMonitoring.value) return
   sampleRequest?.abort()
   sampleRequest = new AbortController()
   const { signal } = sampleRequest
@@ -99,25 +98,25 @@ async function fillFromSample(source) {
   const plot = activePlot.value
   sampleError.value = ''
   predictionError.value = ''
-  loadingSample.value = source
+  loadingSample.value = 'hardware'
   try {
     const query = new URLSearchParams({ mode: 'hardware', hours: '1' })
-    const simulation = new URLSearchParams({ count: '1' })
     if (plot) {
       query.set('plot_id', plot.id)
-      simulation.set('plot_id', plot.id)
-    } else if (workspace.device) query.set('device', workspace.device)
-    const data = await api(source === 'hardware' ? `/monitor?${query}` : `/simulation?${simulation}`, options)
-    if (signal.aborted || life.signal.aborted) return
-    if (source === 'hardware' && (data.status !== 'live' || !data.latest)) {
-      throw new Error(`${monitorLabels[data.status] || '没有最新有效采样'}。可手动填写或载入模拟数据。`)
+    } else if (workspace.device) {
+      query.set('device', workspace.device)
     }
-    const reading = source === 'hardware' ? data.latest : data.items[0]
+    const data = await api(`/monitor?${query}`, options)
+    if (signal.aborted || life.signal.aborted) return
+    if (data.status !== 'live' || !data.latest) {
+      throw new Error(`${monitorLabels[data.status] || '没有最新有效采样'}。可手动填写参数。`)
+    }
+    const reading = data.latest
     const keys = predictionMetrics.filter(({ key }) => Number.isFinite(reading[key])).map(({ key }) => key)
     // 替换已有采样值。此前手动填写的降雨量可作为新采样缺失雨量时的补充。
     for (const key of sample.value?.keys ?? []) form[key] = null
     for (const key of keys) form[key] = reading[key]
-    sample.value = { source, deviceId: data.device_id, sampledAt: reading.sampled_at, keys }
+    sample.value = { source: 'hardware', deviceId: data.device_id, sampledAt: reading.sampled_at, keys }
     formRef.value?.clearValidate()
   } catch (error) {
     if (!signal.aborted && !life.signal.aborted) {
@@ -206,7 +205,7 @@ watch([plotKey, () => route.query.source], ([key, source], prior) => {
     results.recommendation = results.yield = null
     formRef.value?.clearValidate()
   }
-  if (source === 'simulated' || source === 'hardware') fillFromSample(source)
+  if (source === 'hardware') fillFromSample()
 }, { immediate: true })
 onMounted(async () => {
   try {
@@ -248,20 +247,17 @@ onUnmounted(() => life.abort())
           <div class="sample-actions">
             <ElSelect v-if="!activePlot" :model-value="workspace.device" :disabled="busy" aria-label="采集设备"
               placeholder="默认设备" no-data-text="暂无设备" @update:model-value="changeDevice">
-              <ElOption v-for="device in deviceOptions" :key="device" :value="device" :label="device" />
+              <ElOption v-for="device in deviceOptions" :key="device" :value="device"
+                :label="`${device}${workspace.virtualDevices.includes(device) ? ' · 虚拟设备' : ''}`" />
             </ElSelect>
-            <ElButton :disabled="busy || !canReadHardware" :loading="loadingSample === 'hardware'" @click="fillFromSample('hardware')">
-              <RadioTower v-if="loadingSample !== 'hardware'" :size="16" />读取最新硬件数据
-            </ElButton>
-            <ElButton :disabled="busy || !canUseMonitoring" :loading="loadingSample === 'simulated'" @click="fillFromSample('simulated')">
-              <FlaskConical v-if="loadingSample !== 'simulated'" :size="15" />载入模拟数据
+            <ElButton :disabled="busy || !canUseMonitoring" :loading="loadingSample === 'hardware'" @click="fillFromSample">
+              <RadioTower v-if="loadingSample !== 'hardware'" :size="16" />读取最新设备数据
             </ElButton>
           </div>
           <div class="sample-status">
             <span class="sample-source" :data-source="sample?.source" :title="sample ? dateLabel(sample.sampledAt) : null"
               role="status">
               <RadioTower v-if="sample?.source === 'hardware'" :size="15" />
-              <FlaskConical v-else-if="sample?.source === 'simulated'" :size="15" />
               <Keyboard v-else :size="15" />
               {{ sampleLabel }}
             </span>
@@ -317,7 +313,7 @@ onUnmounted(() => life.abort())
           <span class="feature-icon"><component :is="board.icon" :size="20" /></span>
           <div>
             <h2 id="result-title">{{ board.label }}结果</h2>
-            <p>{{ board.model }}<template v-if="result"> · {{ sourceNames[result.source] }} · {{ dateLabel(result.created_at) }}</template></p>
+            <p>{{ board.model }}<template v-if="result"> · {{ sourceLabel(result.source, result.device_id) }} · {{ dateLabel(result.created_at) }}</template></p>
           </div>
         </div>
 
@@ -380,7 +376,6 @@ onUnmounted(() => life.abort())
 :deep(.el-button > span) { gap: 6px; }
 .sample-status { display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-wrap: wrap; }
 .sample-source { display: inline-flex; align-items: center; gap: 6px; color: #375c46; font-size: 12px; font-weight: 690; }
-.sample-source[data-source="simulated"] { color: #775825; }
 .sample-hint { color: #526c5e; font-size: 12px; line-height: 1.45; }
 .prediction-input > :deep(.el-alert) { margin-bottom: 15px; }
 .prediction-parameters { display: grid; gap: 13px; }

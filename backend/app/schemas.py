@@ -464,6 +464,7 @@ class AccountProfile(BaseModel):
 class Health(BaseModel):
     status: Literal["ok"]
     device_ids: list[str]
+    virtual_device_ids: list[str]
     hardware_configured: bool
     broker_connected: bool
     stale_seconds: int

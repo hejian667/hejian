@@ -1,19 +1,18 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, ChevronDown, FlaskConical, History,
-  MapPin, Maximize, Minimize, Minus, RadioTower, Radar, Server, ThermometerSun, Wheat,
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, ChevronDown, History,
+  MapPin, Maximize, Minimize, Minus, Radar, Server, Wheat,
 } from '@lucide/vue'
 import EnvironmentChart from '../components/EnvironmentChart.vue'
 import ParameterRadar from '../components/ParameterRadar.vue'
 import PlotAlertHistory from '../components/PlotAlertHistory.vue'
 import {
-  activePlot, api, canUseMonitoring, metrics, monitorLabels, monitorMode, refreshPlots,
-  selectDevice, selectMode, timeLabel, workspace,
+  activePlot, api, canUseMonitoring, metrics, monitorLabels, refreshPlots,
+  selectDevice, sourceLabel as labelSource, timeLabel, workspace,
 } from '../data'
 
 const hours = ref(6)
-const scenario = ref('cycle')
 const snapshot = shallowRef(null)
 const transport = ref('connecting')
 const failed = ref(false)
@@ -25,11 +24,7 @@ let socket
 let reconnectDelay = 1000
 let mounted = false
 
-const forcedSimulation = computed(() => monitorMode.value === 'simulated')
-const isSimulated = computed(() => (snapshot.value?.mode ?? monitorMode.value) === 'simulated')
-const fieldName = computed(() => activePlot.value?.name || (
-  isSimulated.value ? '示范田' : snapshot.value?.device_id || workspace.device || 'ESP32'
-))
+const fieldName = computed(() => activePlot.value?.name || snapshot.value?.device_id || workspace.device || '等待设备')
 const status = computed(() => failed.value ? 'error' : snapshot.value?.status || 'loading')
 const latest = computed(() => snapshot.value?.latest)
 const deltas = computed(() => {
@@ -62,17 +57,14 @@ const brokerLabel = computed(() => {
   return brokerConnected.value === undefined ? '正在检测 MQTT' : 'MQTT 未连接'
 })
 const transportLabels = { websocket: 'WebSocket 推送', polling: 'HTTP 轮询', connecting: '正在连接' }
-const sourceLabel = computed(() => {
-  if (!snapshot.value) return '等待采样'
-  if (snapshot.value.fallback_reason) return '模拟兜底'
-  return isSimulated.value ? '模拟数据' : '硬件数据'
+const source = computed(() => {
+  const device = snapshot.value?.device_id || activePlot.value?.device_id || workspace.device
+  return snapshot.value?.latest ? labelSource('hardware', device) : '等待设备采样'
 })
-const predictionLink = computed(() => ({ path: '/predict', query: { source: snapshot.value?.mode ?? 'simulated' } }))
-const fallbackLabel = computed(() => {
-  const reason = snapshot.value?.fallback_reason
-  if (reason === 'offline' && !snapshot.value.broker_connected) return 'MQTT 未连接'
-  return monitorLabels[reason]
-})
+const predictionLink = computed(() => ({
+  path: '/predict',
+  query: snapshot.value?.latest ? { source: 'hardware' } : {},
+}))
 const alerts = computed(() => (snapshot.value?.alerts ?? []).map((alert) => ({
   ...alert,
   feature: metrics.find((metric) => metric.key === alert.metric),
@@ -81,21 +73,15 @@ const alertMetrics = computed(() => new Set(alerts.value.map((alert) => alert.me
 
 function monitorQuery() {
   const query = new URLSearchParams({
-    mode: forcedSimulation.value ? 'simulated' : 'auto',
+    mode: 'hardware',
     hours: String(hours.value),
   })
-  if (forcedSimulation.value && scenario.value !== 'cycle') query.set('scenario', scenario.value)
   if (activePlot.value) {
     query.set('plot_id', activePlot.value.id)
-  } else if (!forcedSimulation.value && workspace.devices.includes(workspace.device) && workspace.device !== workspace.devices[0]) {
+  } else if (workspace.devices.includes(workspace.device) && workspace.device !== workspace.devices[0]) {
     query.set('device', workspace.device)
   }
   return query
-}
-
-function changeMode(mode) {
-  if (mode === 'hardware') scenario.value = 'cycle'
-  selectMode(mode)
 }
 
 async function load() {
@@ -205,7 +191,6 @@ function exitPresentation(event) {
 }
 
 watch([() => monitorQuery().toString(), canUseMonitoring, () => activePlot.value?.device_id], () => restart(true))
-watch(() => workspace.plotSelection, () => { scenario.value = 'cycle' })
 onMounted(() => {
   mounted = true
   restart(true)
@@ -227,15 +212,6 @@ onUnmounted(() => {
     <div class="page-heading">
       <h1>农业监测大屏</h1>
       <div class="heading-actions">
-        <div class="segment mode-toggle" role="group" aria-label="切换数据采集模式">
-          <button type="button" :aria-pressed="!forcedSimulation" :disabled="activePlot?.mode === 'simulated'"
-            :title="activePlot?.mode === 'simulated' ? '在地块管理中绑定硬件设备' : undefined" @click="changeMode('hardware')">
-            <RadioTower :size="16" />硬件实时模式
-          </button>
-          <button type="button" :aria-pressed="forcedSimulation" @click="changeMode('simulated')">
-            <FlaskConical :size="16" />模拟演示模式
-          </button>
-        </div>
         <button type="button" class="icon-button fullscreen-btn"
           :title="fullscreen ? '退出全屏' : '全屏大屏'" :aria-label="fullscreen ? '退出全屏' : '全屏大屏'"
           @click="toggleFullscreen().catch(() => {})">
@@ -261,7 +237,7 @@ onUnmounted(() => {
       <section class="panel fleet-panel" aria-labelledby="fleet-title">
         <div class="section-heading">
           <div class="section-title"><Server :size="17" /><h2 id="fleet-title">设备状态</h2></div>
-          <span class="fleet-scope">{{ forcedSimulation ? '虚拟设备' : '硬件设备' }}</span>
+          <span class="fleet-scope">{{ workspace.virtualDevices.includes(snapshot?.device_id || activePlot?.device_id || workspace.device) ? '虚拟设备' : '采集设备' }}</span>
         </div>
         <dl class="fleet-counts">
           <div v-for="item in deviceStats" :key="item.label">
@@ -269,17 +245,15 @@ onUnmounted(() => {
             <dd>{{ snapshot?.devices ? item.value : '—' }}</dd>
           </div>
         </dl>
-        <div v-if="forcedSimulation" class="fleet-meta">
-          <span><i class="status-dot" :data-live="status === 'live'"></i>{{ activePlot ? '地块模拟采样' : snapshot?.device_id || '示范田' }}</span>
-          <span>{{ workspace.health?.simulation_interval_seconds ?? 5 }} 秒 / 次</span>
-        </div>
-        <div v-else class="fleet-meta">
+        <div class="fleet-meta">
           <span><i class="status-dot" :data-live="Boolean(brokerConnected)"></i>{{ brokerLabel }}</span>
-          <span v-if="activePlot">{{ activePlot.device_id }}</span>
+          <span v-if="activePlot">{{ workspace.virtualDevices.includes(activePlot.device_id) ? '虚拟设备 · ' : '' }}{{ activePlot.device_id }}</span>
           <label v-else class="device-select">
             <select :value="workspace.device" aria-label="采集设备" @change="selectDevice($event.target.value)">
               <option v-if="!workspace.devices.length" value="">ESP32</option>
-              <option v-for="device in workspace.devices" :key="device" :value="device">{{ device }}</option>
+              <option v-for="device in workspace.devices" :key="device" :value="device">
+                {{ device }}{{ workspace.virtualDevices.includes(device) ? ' · 虚拟设备' : '' }}
+              </option>
             </select>
             <ChevronDown :size="13" />
           </label>
@@ -292,16 +266,16 @@ onUnmounted(() => {
       <span>采样请求失败。{{ latest ? '页面保留了上一次读数。' : '请确认后端服务已启动。' }}</span>
       <button class="text-button" type="button" @click="restart(false)">重试</button>
     </div>
-    <div v-else-if="fallbackLabel" class="notice" role="status">
-      <RadioTower :size="18" />
-      <span><strong>{{ fallbackLabel }}。</strong>已自动启用模拟采样，硬件有效上报后自动恢复。</span>
+    <div v-else-if="snapshot && status !== 'live'" class="notice" role="status">
+      <Activity :size="18" />
+      <span><strong>{{ monitorLabels[status] || '当前没有有效采样' }}。</strong>设备恢复上报后，监测数据会自动更新。</span>
     </div>
 
     <section aria-labelledby="metrics-title" class="metrics-section">
       <div class="section-heading">
         <div class="section-title"><Activity :size="18" /><h2 id="metrics-title">监测指标</h2></div>
         <div class="metric-tools">
-          <span class="pill green-pill" :class="{ 'fallback-pill': !snapshot || snapshot.fallback_reason }"><i class="status-dot"></i>{{ sourceLabel }}</span>
+          <span class="pill green-pill" :class="{ 'waiting-pill': !snapshot?.latest }"><i class="status-dot"></i>{{ source }}</span>
           <span class="monitor-transport">{{ transportLabels[transport] }}</span>
         </div>
       </div>
@@ -343,10 +317,6 @@ onUnmounted(() => {
         </ul>
         <span v-else class="subtle">{{ latest ? '当前无告警' : '等待采样' }}</span>
       </div>
-      <button v-if="forcedSimulation" type="button" class="demo-action"
-        @click="scenario = scenario === 'heat' ? 'normal' : 'heat'">
-        <ThermometerSun :size="16" />{{ scenario === 'heat' ? '恢复常温' : '模拟高温' }}
-      </button>
     </section>
 
     <div class="chart-grid">
@@ -379,8 +349,7 @@ onUnmounted(() => {
       </section>
     </div>
 
-    <PlotAlertHistory v-if="activePlot" :key="activePlot.id" :plot="activePlot" :hours="hours"
-      :simulating="forcedSimulation" />
+    <PlotAlertHistory v-if="activePlot" :key="activePlot.id" :plot="activePlot" :hours="hours" />
 
     <section class="panel samples-panel" aria-labelledby="samples-title">
       <div class="panel-heading">
@@ -423,16 +392,14 @@ onUnmounted(() => {
 .fleet-counts > div:nth-child(2) dd { color: #2f6b4b; }
 .fleet-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #52685a; font-size: 11px; }
 .fleet-meta > span { display: inline-flex; align-items: center; gap: 6px; }
-.fleet-meta .status-dot[data-live="false"], .fallback-pill .status-dot { background: #b18a49; }
-.fallback-pill { background: #fbf2df; border-color: #f6e9cd; color: #795a26; }
+.fleet-meta .status-dot[data-live="false"], .waiting-pill .status-dot { background: #b18a49; }
+.waiting-pill { background: #fbf2df; border-color: #f6e9cd; color: #795a26; }
 .monitor-transport { color: #52685a; padding-inline: 6px; font-size: 11px; }
 .metric-reading strong { animation: reading-update .35s ease-out both; }
 .metric-card[data-alert="true"] { border-color: #ddba83; background: #fffbf3; }
 .alerts-panel { align-items: center; min-height: 58px; }
 .alerts-panel[data-active="true"] { border-color: #ead2af; background: #fffcf6; }
 .alerts-panel[data-active="true"] .section-title > svg { color: #996226; }
-.demo-action { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid #dedbc9; border-radius: 6px; color: #6d542a; background: #fffefa; font-size: 12px; font-weight: 680; white-space: nowrap; }
-.demo-action:hover { background: #faf0db; }
 .chart-panel, .nutrients-panel { display: flex; flex-direction: column; }
 .chart-heading { align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .chart-legend { flex-wrap: wrap; margin-block: 5px 2px; }
@@ -460,8 +427,6 @@ onUnmounted(() => {
   .fleet-panel { padding: 12px; }
   .fleet-counts > div { padding-inline: 11px; }
   .alerts-content { flex-basis: 49%; }
-  .mode-toggle button { gap: 5px; }
-  .mode-toggle button svg { width: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .metric-reading strong { animation: none; }

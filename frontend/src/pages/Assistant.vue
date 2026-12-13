@@ -8,7 +8,7 @@ import sampleUrl from '../assets/assistant-tomato-early-blight-preview.jpg'
 import AssistantFieldEditor from '../components/AssistantFieldEditor.vue'
 import DiagnosisCard from '../components/DiagnosisCard.vue'
 import KnowledgeSources from '../components/KnowledgeSources.vue'
-import { api, cropName, dateLabel, predictionMetrics, sourceNames, workspace } from '../data'
+import { api, cropName, dateLabel, predictionMetrics, sourceLabel, workspace } from '../data'
 
 const route = useRoute()
 const router = useRouter()
@@ -328,7 +328,7 @@ onUnmounted(() => {
                     <img :src="turn.photo_url" :alt="turn.photo_kind === 'sample' ? '番茄叶片样例' : '作物检测照片'" loading="lazy">
                   </button>
                   <details v-if="turn.field_context" class="field-snapshot">
-                    <summary><MapPin :size="13" /><template v-if="turn.field_context.plot_name">{{ turn.field_context.plot_name }} · </template>{{ sourceNames[turn.field_context.source] }}<template v-if="turn.field_context.crop"> · {{ cropName(turn.field_context.crop) }}</template></summary>
+                    <summary><MapPin :size="13" /><template v-if="turn.field_context.plot_name">{{ turn.field_context.plot_name }} · </template>{{ sourceLabel(turn.field_context.source, turn.field_context.device_id) }}<template v-if="turn.field_context.crop"> · {{ cropName(turn.field_context.crop) }}</template></summary>
                     <div class="snapshot-values">
                       <span v-if="turn.field_context.region">{{ turn.field_context.region }}</span>
                       <span v-if="turn.field_context.sampled_at">{{ dateLabel(turn.field_context.sampled_at) }}</span>
@@ -375,13 +375,13 @@ onUnmounted(() => {
           </div>
           <div v-if="field" class="attached-field">
             <MapPin :size="15" />
-            <span><template v-if="field.plot_name">{{ field.plot_name }} · </template>{{ sourceNames[field.source] }}<template v-if="field.crop"> · {{ cropName(field.crop) }}</template>
+            <span><template v-if="field.plot_name">{{ field.plot_name }} · </template>{{ sourceLabel(field.source, field.device_id) }}<template v-if="field.crop"> · {{ cropName(field.crop) }}</template>
               <template v-else-if="field.suggested_crop"> · 推荐候选 {{ cropName(field.suggested_crop) }}</template>
               <template v-else> · 作物可在设置中补充</template>
               <template v-if="field.sampled_at"> · {{ dateLabel(field.sampled_at) }}</template></span>
             <button type="button" class="clear-button" aria-label="移除地块资料" :disabled="sending" @click="field = null"><X :size="14" /></button>
           </div>
-          <p v-else-if="lastField" class="composer-note">沿用本对话最近的地块资料 · {{ sourceNames[lastField.source] }}</p>
+          <p v-else-if="lastField" class="composer-note">沿用本对话最近的地块资料 · {{ sourceLabel(lastField.source, lastField.device_id) }}</p>
           <textarea ref="composer" v-model="text" aria-label="农业问题" enterkeyhint="send" maxlength="2400" rows="2"
             :placeholder="user ? '输入农业问题 · Enter 发送，Shift + Enter 换行' : '登录后可提问和上传照片'"
             :disabled="!user || sending || opening"

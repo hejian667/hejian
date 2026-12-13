@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, useId } from 'vue'
 import { Bug, CalendarDays, Download, Droplets, Leaf, Sprout, Wheat } from '@lucide/vue'
-import { sourceNames } from '../data'
+import { sourceLabel } from '../data'
 
 const props = defineProps({ record: { type: Object, required: true } })
 const headingId = useId()
@@ -20,7 +20,7 @@ const interval = computed(() => {
       <span class="feature-icon"><Sprout :size="21" /></span>
       <div>
         <h3 :id="headingId">{{ plan.crop_name }}全周期种植方案</h3>
-        <p>{{ plan.scope }} · {{ sourceNames[record.source] }}</p>
+        <p>{{ plan.scope }} · {{ sourceLabel(record.source, record.device_id) }}</p>
       </div>
       <a :href="`/api/predictions/${record.id}/planting-plan.txt`" class="secondary-button plan-download" download>
         <Download :size="16" />导出方案 TXT
