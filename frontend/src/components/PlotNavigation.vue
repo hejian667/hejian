@@ -12,7 +12,6 @@ const confirmDelete = ref(null)
 const busy = ref(false)
 const error = ref('')
 const form = reactive({ name: '', kind: 'field', device_id: '' })
-const user = computed(() => workspace.profile?.user)
 const deviceOptions = computed(() => {
   const bound = activePlots.value.find((plot) => plot.id === editing.value)?.device_id
   return [...new Set([...(bound ? [bound] : []), ...workspace.availableDevices])]
@@ -157,17 +156,16 @@ function close() {
             </label>
             <label class="field plot-name">
               <span id="plot-device-label">绑定设备</span>
-              <select v-model="form.device_id" aria-labelledby="plot-device-label" :required="Boolean(user)" :disabled="!user">
+              <select v-model="form.device_id" aria-labelledby="plot-device-label" required>
                 <option value="" disabled>{{ deviceOptions.length ? '请选择设备' : '暂无可用设备' }}</option>
                 <option v-for="device in deviceOptions" :key="device" :value="device">{{ deviceLabel(device) }}</option>
               </select>
             </label>
           </fieldset>
-          <p v-if="!user" class="subtle">登录后可绑定硬件设备。</p>
-          <p v-else-if="!deviceOptions.length" class="subtle">可从其他地块解绑设备，或在平台配置中登记设备。</p>
+          <p v-if="!deviceOptions.length" class="subtle">可从其他地块解绑设备，或在平台配置中登记设备。</p>
           <div class="plot-editor-actions">
             <button type="button" class="secondary-button" :disabled="busy" @click="editing = null; error = ''">取消</button>
-            <button type="submit" class="primary-button" :disabled="busy || !form.name || !form.device_id || !user">
+            <button type="submit" class="primary-button" :disabled="busy || !form.name || !form.device_id">
               {{ busy ? '保存中…' : '保存地块' }}
             </button>
           </div>

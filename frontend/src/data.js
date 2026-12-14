@@ -78,6 +78,9 @@ export async function api(path, options = {}) {
   })
   const response = await reply.json().catch(() => null)
   if (!reply.ok || response?.code !== 0) {
+    if (reply.status === 401 && path !== '/auth/login' && path !== '/auth/me') {
+      workspace.profile = null
+    }
     const error = new Error(response?.message || '请求暂时失败，请稍后重试。')
     error.status = reply.status
     throw error
@@ -115,6 +118,14 @@ export function resetPlots() {
 
 export async function refreshPlots(preferred) {
   const request = ++plotRequest
+  if (!workspace.profile?.user) {
+    workspace.plots = []
+    workspace.availableDevices = []
+    workspace.plotStatus = 'ready'
+    workspace.plotError = ''
+    workspace.plotLoading = false
+    return
+  }
   workspace.plotLoading = true
   const load = () => api('/plots', { signal: AbortSignal.timeout(8000) })
   try {

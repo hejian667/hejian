@@ -5,7 +5,7 @@ from datetime import UTC
 from typing import Literal
 
 from anyio import create_task_group
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response, WebSocket
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, func, or_, select
@@ -17,7 +17,7 @@ from app.api.disease import router as disease_router
 from app.api.explain import router as explain_router
 from app.api.rag import router as rag_router
 from app.api.timeseries import router as timeseries_router
-from .api import DB, ERROR_RESPONSES, install_error_handlers
+from .api import CurrentUser, DB, ERROR_RESPONSES, get_current_user, install_error_handlers
 from .agricultural_knowledge import KnowledgeResults, browse_knowledge, load_agricultural_knowledge
 from .assistant_routes import router as assistant_router
 from .config import Settings
@@ -165,18 +165,18 @@ def health(request: Request):
 
 
 @api.get("/model", response_model=ApiResponse[dict], tags=["平台状态"])
-def model_info(request: Request):
+def model_info(request: Request, _user: CurrentUser):
     return ApiResponse(data=request.app.state.models.info)
 
 
 @api.get("/knowledge", response_model=ApiResponse[KnowledgeResults], tags=["农业知识库"])
-def agricultural_knowledge(q: str = Query(default="", max_length=160)):
+def agricultural_knowledge(_user: CurrentUser, q: str = Query(default="", max_length=160)):
     return ApiResponse(data=browse_knowledge(q))
 
 
 @api.get("/monitor", response_model=ApiResponse[MonitorResponse], tags=["遥测与告警"])
 def monitor(
-    request: Request, mode: MonitorMode = "auto", device: DeviceId | None = None,
+    request: Request, _user: CurrentUser, mode: MonitorMode = "auto", device: DeviceId | None = None,
     hours: MonitorHours = "6", scenario: DemoScenario = "cycle", plot_id: PlotId | None = None,
 ):
     plot = request_plot(request, plot_id) if plot_id else None
@@ -189,6 +189,13 @@ async def monitor_stream(
     websocket: WebSocket, mode: MonitorMode = "auto", device: DeviceId | None = None,
     hours: MonitorHours = "6", scenario: DemoScenario = "cycle", plot_id: PlotId | None = None,
 ):
+    try:
+        with websocket.app.state.db() as db:
+            get_current_user(websocket, db)
+    except HTTPException as error:
+        await websocket.close(code=1008, reason=error.detail)
+        return
+
     def resolve_target():
         plot = request_plot(websocket, plot_id) if plot_id else None
         return telemetry_target(websocket.app.state.settings, mode, device, plot)
@@ -345,10 +352,12 @@ def account_audit(
 def login(data: Login, request: Request, response: Response, db: DB):
     user = db.scalar(select(User).where(User.email == data.email))
     valid = password_hasher.verify(data.password, user.password_hash if user else DUMMY_HASH)
-    if not user or not valid:
-        raise HTTPException(401, "邮箱或密码不正确")
+    if user is None:
+        raise HTTPException(404, "未找到此账号，请联系管理员确认账号是否已创建")
     if not user.is_active:
-        raise HTTPException(403, "账号已停用，请联系管理员")
+        raise HTTPException(403, "此账号尚未启用，请联系管理员启用后登录")
+    if not valid:
+        raise HTTPException(401, "密码不正确，请重试")
     change_session(db, request, response, request.app.state.settings, user)
     db.commit()
     return ApiResponse(data=AccountName(nickname=user.nickname))
@@ -394,10 +403,11 @@ def create_app() -> FastAPI:
     app = FastAPI(title="禾见智慧农业预测平台", version="2.0.0", lifespan=lifespan)
     install_error_handlers(app)
     app.include_router(api)
-    app.include_router(disease_router)
-    app.include_router(explain_router)
-    app.include_router(timeseries_router)
-    app.include_router(rag_router)
+    auth_required = [Depends(get_current_user)]
+    app.include_router(disease_router, dependencies=auth_required)
+    app.include_router(explain_router, dependencies=auth_required)
+    app.include_router(timeseries_router, dependencies=auth_required)
+    app.include_router(rag_router, dependencies=auth_required)
     frontend = Settings().frontend_dir
     assets = frontend / "assets"
     if (frontend / "index.html").is_file() and assets.is_dir():

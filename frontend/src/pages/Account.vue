@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, ClipboardList, LogOut, Pencil, UserRound } from '@lucide/vue'
 import PredictionHistory from '../components/PredictionHistory.vue'
-import { api, dateLabel, refreshPlots, refreshProfile, resetPlots, workspace } from '../data'
+import { api, dateLabel, refreshProfile, resetPlots, workspace } from '../data'
 
 const action = ref('')
 const nickname = ref('')
@@ -63,7 +63,7 @@ async function reloadSession() {
   resetPlots()
   // Cookie 变更后卸载旧记录区，清除列表、详情和下载中的旧会话数据。
   sessionRevision.value += 1
-  await Promise.all([refreshProfile(), refreshPlots()])
+  await refreshProfile()
 }
 
 function login() {
@@ -72,6 +72,11 @@ function login() {
     await reloadSession()
     if (route.query.next === 'assistant') {
       await router.replace({ path: '/assistant', query: { prediction: route.query.prediction } })
+    } else {
+      const next = route.query.next
+      const destination = typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')
+        ? next : '/'
+      await router.replace(destination)
     }
   }, true)
 }
@@ -184,7 +189,6 @@ async function changeAction(value) {
 onMounted(async () => {
   try {
     const profile = await refreshProfile()
-    if (!profile.user && route.query.next === 'assistant') changeAction('login')
     if (profile.user?.is_admin) await Promise.all([refreshAdminAccounts(1), refreshAccountAudit()])
   } catch (error) {
     errorMessage.value = error.message
@@ -193,7 +197,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div>
+  <div v-if="user">
     <div class="page-heading secondary-heading">
       <h1>用户中心</h1>
       <RouterLink to="/predict" class="primary-button">新建预测<ArrowRight :size="16" /></RouterLink>
@@ -204,8 +208,8 @@ onMounted(async () => {
         <div class="account-identity">
           <span class="profile-avatar"><UserRound :size="23" :stroke-width="1.7" /></span>
           <div>
-            <h2 id="account-title">{{ user?.nickname || '体验访客' }}</h2>
-            <p>{{ user?.email || '登录后可跨设备查看个人预测记录' }}</p>
+            <h2 id="account-title">{{ user.nickname }}</h2>
+            <p>{{ user.email }}</p>
           </div>
         </div>
         <div class="account-tools">
@@ -216,9 +220,6 @@ onMounted(async () => {
               <button v-if="isAdmin" type="button" class="primary-button" :disabled="busy" :aria-expanded="action === 'create'" @click="changeAction('create')">新增用户</button>
               <button type="button" class="secondary-button" :disabled="busy" :aria-expanded="action === 'edit'" @click="changeAction('edit')"><Pencil :size="15" />编辑资料</button>
               <button type="button" class="secondary-button" :disabled="busy" @click="logout"><LogOut :size="15" />退出登录</button>
-            </template>
-            <template v-else>
-              <button type="button" class="primary-button" :disabled="busy" :aria-expanded="action === 'login'" @click="changeAction('login')">登录</button>
             </template>
           </div>
         </div>
@@ -242,22 +243,8 @@ onMounted(async () => {
           <button type="button" class="secondary-button" :disabled="busy" @click="changeAction('')">收起</button>
         </div>
       </form>
-      <form v-else-if="!user && action === 'login'" ref="accountForm" class="account-form" @submit.prevent="login">
-        <div class="auth-fields">
-          <label class="field"><span>邮箱</span><input v-model.trim="email" type="email" maxlength="120" autocomplete="email" required :disabled="busy" placeholder="name@example.com"></label>
-          <label class="field"><span>密码</span><input v-model="password" type="password" minlength="8" maxlength="128"
-            autocomplete="current-password" required :disabled="busy" placeholder="请输入密码"></label>
-        </div>
-        <div class="account-actions">
-          <button type="submit" class="primary-button" :disabled="busy">{{ busy ? '处理中…' : '登录账户' }}<ArrowRight :size="16" /></button>
-          <button type="button" class="secondary-button" :disabled="busy" @click="changeAction('')">收起</button>
-        </div>
-      </form>
       <p v-if="errorMessage" class="form-error account-feedback" role="alert">{{ errorMessage }}</p>
       <p v-if="notice" class="form-success account-feedback" role="status">{{ notice }}</p>
-      <p v-if="workspace.profile?.admin_setup_required" class="form-error account-feedback" role="status">
-        管理员尚未初始化。请平台维护人员在 .env.local 设置 AGRI_ADMIN_EMAIL 和 AGRI_ADMIN_PASSWORD 后重启服务。
-      </p>
     </section>
 
     <section v-if="isAdmin" class="panel account-management" aria-labelledby="account-management-title">
@@ -315,10 +302,41 @@ onMounted(async () => {
       <PredictionHistory :key="sessionRevision" />
     </div>
   </div>
+  <section v-else class="panel account-login" aria-labelledby="login-title">
+    <div class="login-heading">
+      <span class="profile-avatar"><UserRound :size="23" :stroke-width="1.7" /></span>
+      <div>
+        <h1 id="login-title">登录禾见账号</h1>
+        <p>请使用管理员创建并启用的账号登录。</p>
+      </div>
+    </div>
+    <form ref="accountForm" class="login-form" @submit.prevent="login">
+      <div class="auth-fields">
+        <label class="field"><span>邮箱</span><input v-model.trim="email" type="email" maxlength="120" autocomplete="username" required :disabled="busy" placeholder="name@example.com"></label>
+        <label class="field"><span>密码</span><input v-model="password" type="password" minlength="8" maxlength="128" autocomplete="current-password"
+          required :disabled="busy" placeholder="请输入密码"></label>
+      </div>
+      <div class="account-actions">
+        <button type="submit" class="primary-button" :disabled="busy">{{ busy ? '正在登录…' : '登录账户' }}<ArrowRight :size="16" /></button>
+      </div>
+    </form>
+    <p v-if="errorMessage" class="form-error account-feedback" role="alert">{{ errorMessage }}</p>
+    <p v-if="notice" class="form-success account-feedback" role="status">{{ notice }}</p>
+    <p v-if="workspace.profile?.admin_setup_required" class="form-error account-feedback" role="status">
+      管理员尚未初始化。请平台维护人员在 .env.local 设置 AGRI_ADMIN_EMAIL 和 AGRI_ADMIN_PASSWORD 后重启服务。
+    </p>
+  </section>
 </template>
 
 <style scoped>
 .account-panel { margin-bottom: var(--space-4); padding: var(--space-4) var(--space-5); }
+.account-login { width: 100%; padding: var(--space-5); }
+.login-heading { display: flex; align-items: center; gap: var(--space-3); }
+.login-heading h1 { color: var(--ink); font-size: var(--text-xl); }
+.login-heading p { margin-top: 4px; color: var(--ink-3); font-size: var(--text-sm); }
+.login-form { display: grid; gap: var(--space-4); margin-top: var(--space-5); }
+.login-form .auth-fields { display: grid; grid-template-columns: 1fr; }
+.login-form .account-actions > button { width: 100%; justify-content: center; }
 .account-toolbar, .account-tools, .account-identity, .account-count { display: flex; align-items: center; }
 .account-toolbar { justify-content: space-between; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
 .account-identity { min-width: 0; gap: var(--space-3); }
@@ -367,6 +385,7 @@ onMounted(async () => {
 .account-feedback { width: fit-content; margin-top: var(--space-3); }
 @media (max-width: 620px) {
   .account-panel { padding-inline: var(--space-3); }
+  .account-login { padding: var(--space-4) var(--space-3); }
   .account-management { padding-inline: var(--space-3); }
   .account-tools { justify-content: space-between; width: 100%; }
   .auth-fields { width: 100%; }

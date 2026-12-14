@@ -8,9 +8,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import HTTPConnection
 
 from .config import Settings
+from .database import User
 from .schemas import ApiResponse, FieldError, ValidationDetails
+from .sessions import current_session
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +29,17 @@ def get_db(request: Request):
 
 
 DB = Annotated[Session, Depends(get_db)]
+
+
+def get_current_user(connection: HTTPConnection, db: DB) -> User:
+    session = current_session(db, connection)
+    user = db.get(User, session.user_id) if session else None
+    if user is None or not user.is_active:
+        raise HTTPException(401, "请先登录")
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def get_device(settings: Settings, device: str | None) -> str:

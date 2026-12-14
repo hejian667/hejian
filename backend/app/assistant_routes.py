@@ -9,7 +9,7 @@ from fastapi.routing import APIRoute
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from .api import DB
+from .api import CurrentUser, DB, get_current_user
 from .assistant_model import (
     PHOTO_QUESTION, SAMPLE_PHOTO, SAMPLE_QUESTION, AssistantExchange, clean_upload,
 )
@@ -22,7 +22,6 @@ from .database import AssistantConversation, AssistantTurn, Prediction, new_id, 
 from .plots import owned_plot
 from .prediction_routes import plot_snapshot, snapshot_query
 from .schemas import ApiResponse, DeviceId, PlotId, PredictionId, PredictionResult, Source
-from .sessions import current_session
 from .telemetry import simulated_sample, simulation_device_id, simulation_time
 from .telemetry_routes import hardware_reading, telemetry_target
 from app.services import disease_service, local_assistant, local_llm_service, rag_service
@@ -61,17 +60,17 @@ class AssistantRoute(APIRoute):
         return handle
 
 
-router = APIRouter(prefix="/assistant", tags=["AI 农业问答助手"], route_class=AssistantRoute)
+router = APIRouter(
+    prefix="/assistant", tags=["AI 农业问答助手"], route_class=AssistantRoute,
+    dependencies=[Depends(get_current_user)],
+)
 
 
-def require_user(request: Request, db: DB) -> str:
-    session = current_session(db, request)
-    if session is None or session.user_id is None:
-        raise HTTPException(401, "请先登录，图文对话将保存在当前账户")
-    return session.user_id
+def require_user_id(user: CurrentUser) -> str:
+    return user.id
 
 
-UserId = Annotated[str, Depends(require_user)]
+UserId = Annotated[str, Depends(require_user_id)]
 
 
 def _field_values(values: dict) -> FieldValues:
