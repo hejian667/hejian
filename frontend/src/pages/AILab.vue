@@ -16,20 +16,16 @@ import {
   Activity, ArrowRight, FlaskConical, ImagePlus, Sparkles, Wheat,
 } from '@lucide/vue'
 import modelResults from '../../../scripts/artifacts/results.json'
-import randomForestMatrix from '../../../scripts/artifacts/randomforest_confusion_matrix.png?url'
-import xgboostMatrix from '../../../scripts/artifacts/xgboost_confusion_matrix.png?url'
-import lightgbmMatrix from '../../../scripts/artifacts/lightgbm_confusion_matrix.png?url'
-import mlpMatrix from '../../../scripts/artifacts/mlp_confusion_matrix.png?url'
 import placeholderImage from '../assets/assistant-tomato-early-blight-preview.jpg'
 import { activePlot, api, cropName, workspace, yieldPerMu } from '../data'
 
 use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const evaluationModels = [
-  { name: 'RandomForest', label: '随机森林', image: randomForestMatrix },
-  { name: 'XGBoost', label: 'XGBoost', image: xgboostMatrix },
-  { name: 'LightGBM', label: 'LightGBM', image: lightgbmMatrix },
-  { name: 'MLP', label: 'MLP', image: mlpMatrix },
+  { name: 'RandomForest', label: '随机森林' },
+  { name: 'XGBoost', label: 'XGBoost' },
+  { name: 'LightGBM', label: 'LightGBM' },
+  { name: 'MLP', label: 'MLP' },
 ]
 const evaluationRows = computed(() => Object.entries(modelResults).map(([name, metrics]) => ({
   name,
@@ -733,12 +729,6 @@ onUnmounted(() => {
           </tbody>
         </table>
       </div>
-      <div class="matrix-grid">
-        <figure v-for="model in evaluationModels" :key="model.name" class="matrix-card">
-          <figcaption>{{ model.label }} · 作物分类混淆矩阵</figcaption>
-          <img :src="model.image" :alt="`${model.label} 交叉验证混淆矩阵`">
-        </figure>
-      </div>
     </section>
 
     <section class="panel lab-section" aria-labelledby="timeseries-title">
@@ -882,10 +872,6 @@ onUnmounted(() => {
 .evaluation-table { margin-top: var(--space-3); }
 .evaluation-table table { min-width: 560px; }
 .evaluation-subtitle { margin-top: var(--space-4); }
-.matrix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-4); }
-.matrix-card { min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-muted); }
-.matrix-card figcaption { margin-bottom: var(--space-2); color: var(--ink-2); font-size: var(--text-2xs); font-weight: 700; }
-.matrix-card img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: var(--surface); border-radius: var(--r-xs); }
 .timeseries-toolbar { display: flex; align-items: end; gap: var(--space-2); }
 .timeseries-toolbar .field { width: min(240px, 100%); }
 .timeseries-chart { height: clamp(240px, 34vw, 300px); margin-top: var(--space-3); }
@@ -897,7 +883,6 @@ onUnmounted(() => {
 @media (max-width: 780px) {
   .lab-prediction-grid, .disease-grid { grid-template-columns: minmax(0, 1fr); }
   .diagnosis-details { grid-template-columns: minmax(0, 1fr); }
-  .matrix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
   .lab-section { padding: var(--space-3); }
@@ -906,6 +891,5 @@ onUnmounted(() => {
   .bound-row > small { display: none; }
   .timeseries-toolbar { flex-wrap: wrap; }
   .timeseries-toolbar .field { flex: 1 1 160px; }
-  .matrix-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
