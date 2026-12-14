@@ -17,17 +17,33 @@ from backend.app.plots import plot_at_sample
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    settings = Settings(_env_file=None, runtime_dir=tmp_path, devices="esp32-01,esp32-02")
+    settings = Settings(
+        _env_file=None, runtime_dir=tmp_path, devices="esp32-01,esp32-02",
+        admin_email="admin@example.edu", admin_password="plots-admin-passphrase",
+    )
     monkeypatch.setattr(main, "Settings", lambda: settings)
     with TestClient(main.create_app()) as client:
         yield client
 
 
 def register(client, username):
-    response = client.post("/api/auth/register", json={
-        "email": f"{username}@example.edu", "nickname": username, "password": "test-password-123",
-    })
-    assert response.status_code == 201, response.text
+    email = f"{username}@example.edu"
+    password = "test-password-123"
+    admin = TestClient(client.app)
+    try:
+        login = admin.post("/api/auth/login", json={
+            "email": "admin@example.edu", "password": "plots-admin-passphrase",
+        })
+        assert login.status_code == 200, login.text
+        created = admin.post("/api/auth/users", json={
+            "email": email, "nickname": username, "password": password,
+        })
+        assert created.status_code == 201, created.text
+        signed_in = client.post("/api/auth/login", json={"email": email, "password": password})
+        assert signed_in.status_code == 200, signed_in.text
+    finally:
+        admin.post("/api/auth/logout")
+        admin.close()
 
 
 def create_plot(client, name, device=None):

@@ -437,8 +437,24 @@ class Login(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
-class Register(Login):
+class AdminCreateAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: Email
     nickname: Nickname
+    password: str = Field(min_length=12, max_length=128)
+
+
+class AccountStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_active: bool
+
+
+class AccountPasswordReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(min_length=12, max_length=128)
 
 
 class ProfileUpdate(BaseModel):
@@ -454,11 +470,43 @@ class AccountName(BaseModel):
 class AccountUser(AccountName):
     email: str
     created_at: AwareDatetime
+    is_admin: bool = False
+    is_active: bool = True
 
 
 class AccountProfile(BaseModel):
     user: AccountUser | None
     prediction_count: int
+    admin_setup_required: bool = False
+
+
+class AdminAccount(BaseModel):
+    id: str
+    nickname: str
+    email: str
+    created_at: AwareDatetime
+    is_admin: bool
+    is_active: bool
+
+
+class AdminAccountList(BaseModel):
+    items: list[AdminAccount]
+    total: int
+    page: int
+    limit: int
+
+
+class AccountAuditEntry(BaseModel):
+    id: str
+    actor_email: str
+    target_email: str
+    action: str
+    created_at: AwareDatetime
+
+
+class AccountAuditList(BaseModel):
+    items: list[AccountAuditEntry]
+    total: int
 
 
 class Health(BaseModel):

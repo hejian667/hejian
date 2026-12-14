@@ -12,7 +12,7 @@ import json
 
 from backend.app.config import Settings
 from backend.app.database import Base, BrowserSession, Prediction, User, open_database
-from backend.app.main import create_app
+from backend.app.main import create_app, initialize_admin
 from backend.app.model import CROPS, train_models
 from backend.app.schemas import Features, MqttPacket, RecommendationFeatures
 from backend.app.telemetry import MqttIngestor, monitor_simulation, simulation_time
@@ -146,6 +146,7 @@ def test_models_report_isolated_validation_and_deterministic_output():
 def make_client(tmp_path):
     settings = Settings(
         runtime_dir=tmp_path, frontend_dir=tmp_path / "empty-frontend", model_csv=None,
+        admin_email="admin@example.edu", admin_password="integration-admin-passphrase",
     )
     engine, factory = open_database(settings)
     app = create_app()
@@ -154,6 +155,7 @@ def make_client(tmp_path):
     async def lifespan(_app):
         _app.state.db = factory
         _app.state.settings = settings
+        initialize_admin(factory, settings)
         _app.state.models = train_models()
 
         class TestTelemetry:
@@ -175,6 +177,23 @@ def make_client(tmp_path):
 
     app.router.lifespan_context = lifespan
     return TestClient(app), factory, engine
+
+
+def provision_account(app, email, nickname, password):
+    admin = TestClient(app)
+    try:
+        login = admin.post("/api/auth/login", json={
+            "email": "admin@example.edu", "password": "integration-admin-passphrase",
+        })
+        assert login.status_code == 200, login.text
+        created = admin.post("/api/auth/users", json={
+            "email": email, "nickname": nickname, "password": password,
+        })
+        assert created.status_code == 201, created.text
+        return created
+    finally:
+        admin.post("/api/auth/logout")
+        admin.close()
 
 
 def test_simulation_prediction_session_history_and_validation(tmp_path):
@@ -227,10 +246,10 @@ def test_simulation_prediction_session_history_and_validation(tmp_path):
         })
         assert missing_pesticide.status_code == 422
 
-        assert client.post("/api/auth/register", json={
-            "nickname": "田间研究员", "email": "field@example.edu",
-            "password": "a-secure-password-1",
-        }).status_code == 201
+        provision_account(client.app, "field@example.edu", "田间研究员", "a-secure-password-1")
+        assert client.post("/api/auth/login", json={
+            "email": "field@example.edu", "password": "a-secure-password-1",
+        }).status_code == 200
         profile = client.get("/api/auth/me").json()["data"]
         assert profile["user"]["email"] == "field@example.edu"
         assert profile["prediction_count"] == 2
@@ -238,9 +257,10 @@ def test_simulation_prediction_session_history_and_validation(tmp_path):
         record_url = f"/api/predictions/{manual_result['id']}"
         other = TestClient(client.app)
         try:
-            assert other.post("/api/auth/register", json={
-                "nickname": "其他成员", "email": "other@example.edu", "password": "isolated-account-1",
-            }).status_code == 201
+            provision_account(other.app, "other@example.edu", "其他成员", "isolated-account-1")
+            assert other.post("/api/auth/login", json={
+                "email": "other@example.edu", "password": "isolated-account-1",
+            }).status_code == 200
             assert other.get(record_url).status_code == 404
             assert other.delete(record_url).status_code == 404
         finally:
@@ -271,11 +291,11 @@ def test_guest_predictions_transfer_once_on_signup_and_login(tmp_path):
     with client:
         client.post("/api/predictions", json={"source": "simulated"})
         previous_cookie = client.cookies.get("hejian_session")
-        created = client.post("/api/auth/register", json={
-            "nickname": "实验成员", "email": "transfer@example.edu",
-            "password": "sample-passphrase-9",
+        provision_account(client.app, "transfer@example.edu", "实验成员", "sample-passphrase-9")
+        created = client.post("/api/auth/login", json={
+            "email": "transfer@example.edu", "password": "sample-passphrase-9",
         })
-        assert created.status_code == 201
+        assert created.status_code == 200
         new_cookie = client.cookies.get("hejian_session")
         assert previous_cookie and new_cookie and previous_cookie != new_cookie
         assert client.get("/api/predictions").json()["data"]["total"] == 1
@@ -304,9 +324,10 @@ def test_guest_predictions_transfer_once_on_signup_and_login(tmp_path):
 def test_prediction_history_filters_old_snapshots_and_exports_all_owned_matches(tmp_path):
     client, factory, engine = make_client(tmp_path)
     with client:
-        assert client.post("/api/auth/register", json={
-            "email": "export@example.edu", "nickname": "试验用户", "password": "test-export-password",
-        }).status_code == 201
+        provision_account(client.app, "export@example.edu", "试验用户", "test-export-password")
+        assert client.post("/api/auth/login", json={
+            "email": "export@example.edu", "password": "test-export-password",
+        }).status_code == 200
         payload = {"source": "manual", "features": MANUAL_FEATURES}
         recommendation = client.post("/api/predictions/recommendation", json=payload).json()["data"]
         yield_result = client.post("/api/predictions/yield", json={
@@ -360,9 +381,10 @@ def test_prediction_history_filters_old_snapshots_and_exports_all_owned_matches(
         row, = DictReader(StringIO(single.content.decode("utf-8-sig")))
         assert row["填报作物代码"] == "rice" and float(row["农药有效成分用量 (kg/ha)"]) == 0
         with TestClient(client.app) as other:
-            assert other.post("/api/auth/register", json={
-                "email": "unrelated@example.edu", "nickname": "其他用户", "password": "test-unrelated-password",
-            }).status_code == 201
+            provision_account(other.app, "unrelated@example.edu", "其他用户", "test-unrelated-password")
+            assert other.post("/api/auth/login", json={
+                "email": "unrelated@example.edu", "password": "test-unrelated-password",
+            }).status_code == 200
             assert other.get("/api/predictions/export", params={"prediction_id": yield_result["id"]}).status_code == 404
             own_export = other.get("/api/predictions/export")
             assert not list(DictReader(StringIO(own_export.content.decode("utf-8-sig"))))
@@ -381,7 +403,7 @@ def test_monitor_device_validation_and_authentication_errors(tmp_path):
         assert client.get("/api/auth/me").json()["data"]["user"] is None
         assert client.patch("/api/auth/me", json={"nickname": "田间研究员"}).status_code == 401
         assert client.get("/api/predictions?page=1&limit=10").json()["data"] == {"items": [], "total": 0}
-        bad_password = client.post("/api/auth/register", json={
+        bad_password = client.post("/api/auth/users", json={
             "email": "field@example.edu", "nickname": "研究员", "password": "pw-test",
         })
         assert bad_password.status_code == bad_password.json()["code"] == 422

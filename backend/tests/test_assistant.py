@@ -19,7 +19,7 @@ from backend.app.assistant_routes import MAX_REQUEST_BYTES
 from backend.app.assistant_transport import PublicEndpointError, PublicModelTransport
 from backend.app.config import Settings
 from backend.app.database import AssistantConnection, User, open_database
-from backend.app.main import create_app
+from backend.app.main import create_app, initialize_admin
 from backend.app.schemas import Reading
 
 
@@ -45,12 +45,15 @@ def make_client(tmp_path, monkeypatch):
 
     def client(**options):
         transport = options.pop("transport", None)
+        options.setdefault("admin_email", "admin@example.test")
+        options.setdefault("admin_password", "assistant-admin-passphrase")
         settings = Settings(_env_file=None, runtime_dir=tmp_path, database_url="", cookie_secure=False, **options)
         app = create_app()
 
         @asynccontextmanager
         async def assistant_lifespan(app):
             engine, app.state.db = open_database(settings)
+            initialize_admin(app.state.db, settings)
             app.state.settings = settings
             app.state.telemetry = SimpleNamespace(store=None, connected=False)
             try:
@@ -65,10 +68,23 @@ def make_client(tmp_path, monkeypatch):
 
 
 def register(client, account):
-    reply = client.post("/api/auth/register", json={
-        "email": f"{account}@example.test", "nickname": account, "password": "testing-password-only",
-    })
-    assert reply.status_code == 201, reply.text
+    email = f"{account}@example.test"
+    password = "testing-password-only"
+    admin = TestClient(client.app)
+    try:
+        login = admin.post("/api/auth/login", json={
+            "email": "admin@example.test", "password": "assistant-admin-passphrase",
+        })
+        assert login.status_code == 200, login.text
+        reply = admin.post("/api/auth/users", json={
+            "email": email, "nickname": account, "password": password,
+        })
+        assert reply.status_code == 201, reply.text
+        signed_in = client.post("/api/auth/login", json={"email": email, "password": password})
+        assert signed_in.status_code == 200, signed_in.text
+    finally:
+        admin.post("/api/auth/logout")
+        admin.close()
 
 
 def send(client, **data):
