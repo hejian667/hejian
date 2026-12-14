@@ -29,9 +29,39 @@ _CLASSES: list[str] | None = None
 _MODEL_LOCK = threading.RLock()
 _INFERENCE_LOCK = threading.Lock()
 
+# 与训练时的英文标签匹配，不依赖不同权重文件的类别顺序。
+_CROPS = {
+    "Apple": "苹果", "Blueberry": "蓝莓", "Cherry_(including_sour)": "樱桃",
+    "Corn_(maize)": "玉米", "Grape": "葡萄", "Orange": "柑橘", "Peach": "桃",
+    "Pepper,_bell": "甜椒", "Potato": "马铃薯", "Raspberry": "树莓", "Soybean": "大豆",
+    "Squash": "南瓜", "Strawberry": "草莓", "Tomato": "番茄",
+}
+_CONDITIONS = {
+    "healthy": "健康叶片", "Apple_scab": "黑星病", "Black_rot": "黑腐病",
+    "Cedar_apple_rust": "锈病", "Powdery_mildew": "白粉病",
+    "Cercospora_leaf_spot Gray_leaf_spot": "灰斑病", "Common_rust_": "普通锈病",
+    "Northern_Leaf_Blight": "大斑病", "Esca_(Black_Measles)": "埃斯卡病",
+    "Leaf_blight_(Isariopsis_Leaf_Spot)": "叶枯病", "Haunglongbing_(Citrus_greening)": "黄龙病",
+    "Bacterial_spot": "细菌性斑点病", "Early_blight": "早疫病", "Late_blight": "晚疫病",
+    "Leaf_scorch": "叶焦病", "Leaf_Mold": "叶霉病", "Septoria_leaf_spot": "斑枯病",
+    "Spider_mites Two-spotted_spider_mite": "二斑叶螨", "Target_Spot": "靶斑病",
+    "Tomato_Yellow_Leaf_Curl_Virus": "黄化曲叶病毒病", "Tomato_mosaic_virus": "花叶病毒病",
+}
+
+
+def label_name(label: str) -> str:
+    crop, _, condition = label.partition("___")
+    if crop in _CROPS and condition in _CONDITIONS:
+        return _CROPS[crop] + _CONDITIONS[condition]
+    return label
+
+
+def model_files_ready() -> bool:
+    return MODEL_PATH.is_file() and CLASSES_PATH.is_file()
+
 
 def _load_model() -> tuple[torch.nn.Module, list[str]]:
-    if not MODEL_PATH.is_file() or not CLASSES_PATH.is_file():
+    if not model_files_ready():
         raise FileNotFoundError(
             "本地病害模型或类别映射不存在；请先准备 PlantVillage 数据并运行 scripts/train_disease.py"
         )

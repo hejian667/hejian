@@ -126,10 +126,10 @@ onUnmounted(() => life.abort())
 
 <template>
   <div class="field-tools">
-    <button type="button" class="secondary-button" :disabled="disabled || loading" @click="attachCurrent()">
+    <button type="button" class="secondary-button button-sm" :disabled="disabled || loading" @click="attachCurrent()">
       <MapPin :size="15" />{{ loading && !dialog?.open ? '读取中…' : '带入当前地块' }}
     </button>
-    <button type="button" class="secondary-button" :disabled="disabled || loading" @click="open">
+    <button type="button" class="secondary-button button-sm" :disabled="disabled || loading" @click="open">
       <SlidersHorizontal :size="15" />地块设置
     </button>
     <p v-if="error" class="field-read-error" role="alert">{{ error }}</p>
@@ -192,26 +192,33 @@ onUnmounted(() => life.abort())
 
 <style scoped>
 .field-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.field-tools > .secondary-button { min-height: 33px; padding: 5px 9px; }
-.field-read-error { color: #8b3e2e; font-size: 12px; line-height: 1.5; }
+.field-read-error { color: var(--danger); font-size: var(--text-xs); line-height: var(--leading-normal); }
 .field-tools > p { flex-basis: 100%; }
-.field-dialog { width: min(590px, calc(100vw - 24px)); max-height: calc(100dvh - 30px); padding: 21px; border: 1px solid var(--line); border-radius: 14px; color: var(--heading); }
-.field-dialog::backdrop { background: #15292275; }
-.field-dialog-header, .field-dialog-actions, .field-source-row { display: flex; align-items: center; gap: 9px; }
-.field-dialog-header { justify-content: space-between; margin-bottom: 15px; }
-.field-dialog-header h2 { font-size: 19px; }
-.field-dialog-header .icon-button { width: 32px; height: 32px; }
+.field-dialog {
+  width: min(590px, calc(100vw - 24px));
+  max-height: calc(100dvh - 30px);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-lg);
+}
+.field-dialog::backdrop { background: rgba(18, 40, 31, .5); }
+.field-dialog-header, .field-dialog-actions, .field-source-row { display: flex; align-items: center; gap: var(--space-2); }
+.field-dialog-header { justify-content: space-between; margin-bottom: var(--space-4); }
+.field-dialog-header h2 { color: var(--ink); font-size: var(--text-xl); }
+.field-dialog-header .icon-button { width: var(--control-h-sm); height: var(--control-h-sm); }
 .field-dialog fieldset { margin: 0; padding: 0; border: 0; }
-.field-source-row { align-items: end; flex-wrap: wrap; margin-bottom: 12px; }
-.field-source-row .field { flex: 1 1 115px; }
-.field-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; }
-.field-inputs small { color: var(--muted); font-weight: 500; }
-.field-inputs input:read-only { background: #f4f7f2; }
-.field-selected { margin-bottom: 12px; font-size: 12px; color: var(--green-dark); }
-.field-dialog .field-read-error { margin-top: 9px; }
-.field-dialog-actions { justify-content: flex-end; margin-top: 17px; }
+.field-source-row { align-items: end; flex-wrap: wrap; margin-bottom: var(--space-3); }
+.field-source-row .field { flex: 1 1 120px; }
+.field-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.field-inputs small { color: var(--ink-3); font-weight: 500; }
+.field-selected { margin-bottom: var(--space-3); color: var(--brand-ink); font-size: var(--text-xs); font-weight: 600; }
+.field-dialog .field-read-error { margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--danger-border); border-radius: var(--r-sm); background: var(--danger-soft); }
+.field-dialog-actions { justify-content: flex-end; margin-top: var(--space-4); }
 @media (max-width: 480px) {
-  .field-dialog { padding: 13px; }
-  .field-inputs { gap: 8px; }
+  .field-dialog { padding: var(--space-3); }
+  .field-inputs { gap: var(--space-2); }
+  .field-dialog-actions > :is(.primary-button, .secondary-button) { flex: 1; }
 }
 </style>

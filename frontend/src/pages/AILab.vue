@@ -13,7 +13,7 @@ import {
 import { init, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import {
-  Activity, ArrowRight, FlaskConical, ImagePlus, Send, Sparkles, Wheat,
+  Activity, ArrowRight, FlaskConical, ImagePlus, Sparkles, Wheat,
 } from '@lucide/vue'
 import modelResults from '../../../scripts/artifacts/results.json'
 import randomForestMatrix from '../../../scripts/artifacts/randomforest_confusion_matrix.png?url'
@@ -93,10 +93,6 @@ const explainMs = ref(null)
 const optimizeMs = ref(null)
 const waterfallElement = ref()
 const waterfallEmpty = ref(true)
-const ragQuery = ref('')
-const ragAnswer = ref(null)
-const ragError = ref('')
-const ragBusy = ref(false)
 const timeField = ref('temp')
 const timeFields = [
   { key: 'temp', label: '空气温度', unit: '℃' },
@@ -124,7 +120,15 @@ let originalURLToRevoke = ''
 const cropOptions = computed(() => predictionModel.value?.yield_crops ?? [])
 const diseaseHeatmap = computed(() => diagnosis.value?.heatmap_base64
   ? `data:image/jpeg;base64,${diagnosis.value.heatmap_base64}` : '')
-const topLabel = computed(() => diagnosis.value?.top3?.[0]?.label?.replaceAll('___', ' · ') ?? '')
+const diseaseLabelTranslations = {
+  'Pepper,_bell___Bacterial_spot': '甜椒细菌性斑点病',
+  'Tomato___Late_blight': '番茄晚疫病',
+  'Tomato___Early_blight': '番茄早疫病',
+}
+function diseaseLabel(label) {
+  return diseaseLabelTranslations[label] ?? label.replaceAll('___', ' · ').replaceAll('_', ' ')
+}
+const topLabel = computed(() => diseaseLabel(diagnosis.value?.top3?.[0]?.label ?? ''))
 const severityClass = computed(() => ({
   轻: 'severity-light',
   中: 'severity-medium',
@@ -317,17 +321,17 @@ function drawWaterfall() {
     xAxis: {
       type: 'category',
       data: categories,
-      axisLabel: { color: '#52695d', interval: 0, rotate: 18, fontSize: 10 },
-      axisLine: { lineStyle: { color: '#dfe8e0' } },
+      axisLabel: { color: '#5b6f64', interval: 0, rotate: 18, fontSize: 10 },
+      axisLine: { lineStyle: { color: '#d5e3d6' } },
     },
     yAxis: {
       type: 'value',
       min: min - padding,
       max: max + padding,
       name: 'kg/ha',
-      nameTextStyle: { color: '#627568', fontSize: 10 },
-      axisLabel: { color: '#52695d', fontSize: 10 },
-      splitLine: { lineStyle: { color: '#e5ede5', type: 'dashed' } },
+      nameTextStyle: { color: '#5b6f64', fontSize: 10 },
+      axisLabel: { color: '#5b6f64', fontSize: 10 },
+      splitLine: { lineStyle: { color: '#e1e8e0', type: 'dashed' } },
     },
     series: [
       {
@@ -447,7 +451,7 @@ function drawTimeSeries(rows = timeRows.value) {
     textStyle: { fontFamily: 'DM Sans Variable, Microsoft YaHei, sans-serif' },
     legend: {
       top: 0,
-      textStyle: { color: '#52695d', fontSize: 10 },
+      textStyle: { color: '#5b6f64', fontSize: 10 },
       data: ['原始读数', '卡尔曼滤波', ...(chartAnomalies.length ? ['异常点'] : []), ...(forecast.length ? ['未来 6 小时预测'] : [])],
     },
     grid: { top: 38, right: 18, bottom: 44, left: 50 },
@@ -462,16 +466,16 @@ function drawTimeSeries(rows = timeRows.value) {
       type: 'category',
       data: allCategories,
       boundaryGap: false,
-      axisLabel: { color: '#627568', fontSize: 9, hideOverlap: true },
-      axisLine: { lineStyle: { color: '#dfe8e0' } },
+      axisLabel: { color: '#5b6f64', fontSize: 9, hideOverlap: true },
+      axisLine: { lineStyle: { color: '#d5e3d6' } },
     },
     yAxis: {
       type: 'value',
       scale: true,
       name: selected?.unit,
-      nameTextStyle: { color: '#627568', fontSize: 10 },
-      axisLabel: { color: '#52695d', fontSize: 10 },
-      splitLine: { lineStyle: { color: '#e5ede5', type: 'dashed' } },
+      nameTextStyle: { color: '#5b6f64', fontSize: 10 },
+      axisLabel: { color: '#5b6f64', fontSize: 10 },
+      splitLine: { lineStyle: { color: '#e1e8e0', type: 'dashed' } },
     },
     series: [
       {
@@ -508,24 +512,6 @@ function drawTimeSeries(rows = timeRows.value) {
       }] : []),
     ],
   }, true)
-}
-
-async function askRag() {
-  if (!ragQuery.value.trim() || ragBusy.value) return
-  ragBusy.value = true
-  ragError.value = ''
-  ragAnswer.value = null
-  try {
-    ragAnswer.value = await apiV2('/v2/rag/answer', {
-      method: 'POST',
-      body: { query: ragQuery.value.trim() },
-      signal: AbortSignal.any([life.signal, AbortSignal.timeout(25000)]),
-    })
-  } catch (error) {
-    if (!life.signal.aborted) ragError.value = error.message
-  } finally {
-    ragBusy.value = false
-  }
 }
 
 watch([explainResult, waterfallElement], async ([result]) => {
@@ -568,7 +554,7 @@ onUnmounted(() => {
     <div class="page-heading secondary-heading">
       <div>
         <h1>本地 AI 实验室</h1>
-        <p>运行叶片识别、产量解释、参数优化、时序分析与本地知识问答。</p>
+        <p>运行叶片识别、产量解释、参数优化与时序分析。</p>
       </div>
       <RouterLink to="/predict" class="secondary-button">
         <Wheat :size="16" />作物预测<ArrowRight :size="15" />
@@ -616,7 +602,7 @@ onUnmounted(() => {
         <div class="top3-list">
           <h3>Top-3 病害概率</h3>
           <div v-for="item in diagnosis.top3" :key="item.label" class="top3-row">
-            <span>{{ item.label.replaceAll('___', ' · ').replaceAll('_', ' ') }}</span>
+            <span>{{ diseaseLabel(item.label) }}</span>
             <div class="probability-track"><i :style="{ width: `${item.prob * 100}%` }"></i></div>
             <strong>{{ (item.prob * 100).toFixed(1) }}%</strong>
           </div>
@@ -628,7 +614,7 @@ onUnmounted(() => {
             依据：{{ diagnosisPrescription.sources.map((item) => item.title).join('、') }}
           </small>
         </div>
-        <p v-else class="small-empty">防治资料暂未关联；可在下方本地知识问答中继续查询。</p>
+        <p v-else class="small-empty">防治资料暂未关联；可前往「AI 农业问答」继续咨询。</p>
       </div>
     </section>
 
@@ -645,7 +631,7 @@ onUnmounted(() => {
         </label>
         <div class="lab-feature-grid">
           <label v-for="item in featureFields" :key="item.key" class="field">
-            {{ item.label }} <small>{{ item.unit }}</small>
+            <span class="field-label">{{ item.label }}<small>{{ item.unit }}</small></span>
             <input v-model.number="form[item.key]" type="number" :min="item.min" :max="item.max" step="any">
           </label>
         </div>
@@ -677,8 +663,8 @@ onUnmounted(() => {
               <input v-model="controllable" type="checkbox" :value="item.key">
               <span>{{ item.label }}</span>
             </label>
-            <label>下限<input v-model.number="bounds[item.key].min" type="number" min="0" max="1999" step="any"></label>
-            <label>上限<input v-model.number="bounds[item.key].max" type="number" min="0" max="1999" step="any"></label>
+            <label class="field bound-input">下限<input v-model.number="bounds[item.key].min" type="number" min="0" max="1999" step="any"></label>
+            <label class="field bound-input">上限<input v-model.number="bounds[item.key].max" type="number" min="0" max="1999" step="any"></label>
             <small>mg/kg</small>
           </div>
         </div>
@@ -781,135 +767,132 @@ onUnmounted(() => {
       <p v-if="!futureValues.length" class="result-note">预测点不足或预测服务暂不可用时，图表保留原始与滤波曲线。</p>
     </section>
 
-    <section class="panel lab-section rag-section" aria-labelledby="rag-title">
-      <div class="lab-heading">
-        <div class="lab-title-icon"><Sparkles :size="19" /></div>
-        <div><h2 id="rag-title">本地农业知识问答</h2><p>本机 NPU 小模型筛选 · 中文语义向量 + BM25 知识检索</p></div>
-      </div>
-      <form class="rag-form" @submit.prevent="askRag">
-        <label class="field">描述症状或问题
-          <textarea v-model="ragQuery" maxlength="500" rows="2" placeholder="例如：叶子发黄起黑斑，接下来怎么巡查和防治？"></textarea>
-        </label>
-        <button class="primary-button" type="submit" :disabled="ragBusy || !ragQuery.trim()">
-          <Send :size="16" />{{ ragBusy ? '正在检索…' : '查询本地资料' }}
-        </button>
-      </form>
-      <p v-if="ragError" class="form-error" role="alert">{{ ragError }}</p>
-      <article v-if="ragAnswer" class="rag-bubble">
-        <div class="rag-meta">
-          <strong>禾见本地知识助手</strong>
-          <span v-if="ragAnswer.fallback" class="fallback-badge">本地模型暂不可用，以下为检索结果</span>
-          <span v-else class="local-badge">本地模型回答</span>
-        </div>
-        <p>{{ ragAnswer.answer }}</p>
-        <ul v-if="ragAnswer.sources?.length" class="rag-sources">
-          <li v-for="source in ragAnswer.sources" :key="source.id">{{ source.title }}</li>
-        </ul>
-      </article>
-    </section>
   </div>
 </template>
 
 <style scoped>
-.ai-lab { --lab-accent: #3e7557; display: grid; gap: 16px; }
+.ai-lab { display: grid; gap: var(--space-4); }
 .lab-prediction-grid { align-items: stretch; }
-.lab-section { min-width: 0; padding: 19px; }
-.lab-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 16px; }
-.lab-heading h2 { color: var(--heading); font-size: 16px; font-weight: 770; }
-.lab-heading p { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.5; }
-.lab-title-icon { width: 38px; height: 38px; display: grid; flex: 0 0 38px; place-items: center; border-radius: 10px; color: #3e7557; background: #edf4e9; }
-.disease-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.lab-section { min-width: 0; padding: var(--space-5); }
+.lab-heading { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.lab-heading h2 { color: var(--ink); font-size: var(--text-lg); font-weight: 700; }
+.lab-heading p { margin-top: 4px; color: var(--ink-3); font-size: var(--text-2xs); line-height: var(--leading-normal); }
+.lab-title-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.disease-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .image-column { min-width: 0; }
-.image-column-heading { display: flex; justify-content: space-between; gap: 9px; margin-bottom: 7px; color: #425d4c; font-size: 11px; }
-.image-column-heading span { overflow: hidden; color: #75877b; text-overflow: ellipsis; white-space: nowrap; }
-.disease-image-frame { position: relative; display: grid; place-items: center; min-height: 205px; overflow: hidden; border: 1px solid #e3eae3; border-radius: 9px; background: #f2f5f0; }
+.image-column-heading { display: flex; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--ink-2); font-size: var(--text-xs); }
+.image-column-heading span { overflow: hidden; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+.disease-image-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 205px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-muted);
+}
 .disease-image-frame img { display: block; width: 100%; height: 230px; object-fit: contain; }
 .heatmap-frame img { mix-blend-mode: multiply; }
 .placeholder-muted { opacity: .34; filter: saturate(.55); }
-.image-hint { position: absolute; inset: auto 9px 9px; padding: 7px 8px; border: 1px solid #ffffffb3; border-radius: 6px; color: #3f594a; background: #ffffffdc; text-align: center; font-size: 10px; }
-.disease-actions, .panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 10px; }
-.diagnosis-summary { min-height: 38px; margin-top: 9px; color: #526c59; font-size: 11px; line-height: 1.6; }
-.diagnosis-summary strong { color: #315a40; }
-.diagnosis-limitation { display: block; margin-top: 4px; color: #78877e; font-size: 10px; line-height: 1.5; }
-.muted-summary { color: #78877e; }
-.severity-badge { display: inline-flex; margin-inline: 4px; padding: 2px 7px; border-radius: 99px; font-weight: 750; }
+.image-hint {
+  position: absolute;
+  inset: auto var(--space-2) var(--space-2);
+  padding: 6px var(--space-2);
+  border: 1px solid rgba(255, 255, 255, .7);
+  border-radius: var(--r-xs);
+  background: rgba(255, 255, 255, .9);
+  color: var(--ink-2);
+  font-size: var(--text-2xs);
+  text-align: center;
+}
+.disease-actions, .panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.diagnosis-summary { min-height: 38px; margin-top: var(--space-2); color: var(--ink-2); font-size: var(--text-xs); line-height: var(--leading-relaxed); }
+.diagnosis-summary strong { color: var(--brand-ink); }
+.diagnosis-limitation { display: block; margin-top: 4px; color: var(--ink-3); font-size: var(--text-2xs); line-height: var(--leading-normal); }
+.muted-summary { color: var(--ink-3); }
+.severity-badge { display: inline-flex; margin-inline: 4px; padding: 2px 8px; border-radius: var(--r-pill); font-weight: 700; }
 .severity-light { color: #35684a; background: #e8f3e8; }
-.severity-medium { color: #825a21; background: #fbf0da; }
-.severity-heavy { color: #933f34; background: #fae9e5; }
-.diagnosis-details { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 14px; margin-top: 15px; padding-top: 15px; border-top: 1px solid #edf1ec; }
-.top3-list { display: grid; align-content: start; gap: 10px; }
-.top3-list h3, .waterfall-heading h3 { color: #395644; font-size: 12px; font-weight: 760; }
-.top3-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(60px, 1.3fr) 43px; align-items: center; gap: 8px; color: #526a5a; font-size: 10px; }
+.severity-medium { color: var(--warn); background: var(--warn-soft); }
+.severity-heavy { color: var(--danger); background: var(--danger-soft); }
+.diagnosis-details {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.top3-list { display: grid; align-content: start; gap: var(--space-3); }
+.top3-list h3, .waterfall-heading h3, .evaluation-subtitle { color: var(--ink); font-size: var(--text-xs); font-weight: 700; }
+.top3-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(60px, 1.3fr) 46px; align-items: center; gap: var(--space-2); color: var(--ink-2); font-size: var(--text-2xs); }
 .top3-row > span { overflow-wrap: anywhere; }
-.probability-track { height: 7px; overflow: hidden; border-radius: 9px; background: #edf2ec; }
-.probability-track i { display: block; height: 100%; border-radius: inherit; background: #5d906d; }
-.top3-row strong { color: #3f6650; text-align: right; font-variant-numeric: tabular-nums; }
-.prescription-box { padding: 11px; border: 1px solid #e2ebe1; border-radius: 8px; background: #f8faf6; }
-.prescription-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: #3a6048; font-size: 11px; }
-.prescription-heading span { color: #7c6a43; }
-.prescription-box p { margin-top: 8px; color: #506658; font-size: 10px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.prescription-box small { display: block; margin-top: 7px; color: #74867a; font-size: 9px; line-height: 1.5; }
-.model-crop-field { margin-bottom: 10px; }
-.model-crop-field select, .timeseries-toolbar select {
-  width: 100%; min-width: 0; height: 37px; padding: 7px 9px; border: 1px solid #dfe8df;
-  border-radius: 7px; color: #273e32; background: #fcfdfb; font-size: 12px;
-}
-.lab-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.lab-feature-grid .field { gap: 4px; font-size: 10px; }
-.lab-feature-grid .field small { display: inline; color: #77877b; font-size: 9px; }
-.lab-feature-grid input, .bound-row input:not([type="checkbox"]) {
-  width: 100%; min-width: 0; height: 35px; padding: 6px 8px; border: 1px solid #e1e9e0; border-radius: 7px;
-  color: #2b4535; background: #fcfdfb; font-size: 11px;
-}
-.waterfall-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 18px; }
-.waterfall-heading span { color: #667c6e; font-size: 9px; }
+.probability-track { height: 7px; overflow: hidden; border-radius: var(--r-pill); background: var(--surface-sunken); }
+.probability-track i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+.top3-row strong { color: var(--brand-ink); text-align: right; font-variant-numeric: tabular-nums; }
+.prescription-box { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-muted); }
+.prescription-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); color: var(--brand-ink); font-size: var(--text-xs); }
+.prescription-heading span { color: var(--warn); }
+.prescription-box p { margin-top: var(--space-2); color: var(--ink-2); font-size: var(--text-xs); line-height: var(--leading-relaxed); white-space: pre-wrap; overflow-wrap: anywhere; }
+.prescription-box small { display: block; margin-top: var(--space-2); color: var(--ink-3); font-size: var(--text-2xs); line-height: var(--leading-normal); }
+.model-crop-field { margin-bottom: var(--space-3); }
+.lab-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); }
+.lab-feature-grid .field, .bound-input { gap: 4px; font-size: var(--text-2xs); }
+.field-label { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.field-label small { color: var(--ink-3); font-size: var(--text-2xs); font-weight: 500; }
+.lab-feature-grid .field input, .bound-input input { height: var(--control-h-sm); padding-inline: var(--space-2); font-size: var(--text-xs); }
+.waterfall-heading { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin-top: var(--space-5); }
+.waterfall-heading span { color: var(--ink-3); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .lab-chart { width: 100%; }
-.waterfall-chart { height: 260px; }
-.contribution-legend, .timeseries-key { display: flex; flex-wrap: wrap; gap: 13px; margin-top: 4px; color: #637769; font-size: 10px; }
+.waterfall-chart { height: clamp(230px, 30vw, 260px); }
+.contribution-legend, .timeseries-key { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-top: var(--space-1); color: var(--ink-3); font-size: var(--text-2xs); }
 .contribution-legend span, .timeseries-key span { display: inline-flex; align-items: center; gap: 5px; }
 .contribution-legend i, .timeseries-key i { width: 14px; height: 4px; border-radius: 4px; }
-.positive-swatch { background: #4381ad; }
+.positive-swatch { background: #3f7ea9; }
 .negative-swatch { background: #c75e52; }
-.result-note { margin-top: 9px; color: #708176; font-size: 10px; line-height: 1.55; }
-.subtle { color: #6c8072; font-size: 10px; }
-.bound-list { display: grid; gap: 9px; margin-top: 14px; }
-.bound-row { display: grid; grid-template-columns: minmax(85px, 1.25fr) minmax(65px, 1fr) minmax(65px, 1fr) auto; align-items: end; gap: 7px; padding-bottom: 8px; border-bottom: 1px solid #edf1ed; }
-.bound-choice { display: inline-flex; align-items: center; gap: 6px; align-self: center; color: #405e4b; font-size: 11px; }
-.bound-choice input { accent-color: #497d5b; }
-.bound-row > label:not(.bound-choice) { display: grid; gap: 4px; color: #74867a; font-size: 9px; }
-.bound-row > small { align-self: center; color: #728479; font-size: 9px; }
-.bound-row input:not([type="checkbox"]) { height: 32px; }
-.optimization-result { margin-top: 14px; }
+.bound-list { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
+.bound-row {
+  display: grid;
+  grid-template-columns: minmax(88px, 1.25fr) minmax(64px, 1fr) minmax(64px, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.bound-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.bound-choice { display: inline-flex; align-items: center; gap: 6px; align-self: center; color: var(--ink-2); font-size: var(--text-xs); cursor: pointer; }
+.bound-choice input { width: 16px; height: 16px; accent-color: var(--brand); }
+.bound-row > small { align-self: center; color: var(--ink-3); font-size: var(--text-2xs); }
+.optimization-result { margin-top: var(--space-4); }
 .optimization-result table { min-width: 0; table-layout: fixed; white-space: normal; }
-.optimization-result td { vertical-align: top; font-size: 11px; font-weight: 720; }
-.optimization-result td small { display: block; margin-top: 5px; color: #718378; font-size: 9px; font-weight: 500; line-height: 1.55; }
-.optimization-result .yield-delta { color: #3a7654; }
-.optimization-recommendation { margin-top: 10px; color: #365d45; font-size: 11px; line-height: 1.55; }
-.compact-empty { min-height: 152px; margin-top: 18px; }
-.evaluation-table { margin-top: 12px; }
+.optimization-result td { vertical-align: top; font-size: var(--text-xs); font-weight: 700; }
+.optimization-result td small { display: block; margin-top: 5px; color: var(--ink-3); font-size: var(--text-2xs); font-weight: 500; line-height: var(--leading-normal); }
+.optimization-result .yield-delta { color: var(--success); }
+.optimization-recommendation { margin-top: var(--space-3); color: var(--brand-ink); font-size: var(--text-xs); line-height: var(--leading-normal); }
+.compact-empty { min-height: 152px; margin-top: var(--space-5); }
+.evaluation-table { margin-top: var(--space-3); }
 .evaluation-table table { min-width: 560px; }
-.evaluation-subtitle { margin-top: 13px; color: #395644; font-size: 12px; font-weight: 760; }
-.matrix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
-.matrix-card { min-width: 0; margin: 0; padding: 9px; border: 1px solid #e8eee7; border-radius: 8px; background: #fafcf9; }
-.matrix-card figcaption { margin-bottom: 7px; color: #526b59; font-size: 10px; font-weight: 710; }
-.matrix-card img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: #fff; }
-.timeseries-toolbar { display: flex; align-items: end; gap: 9px; }
+.evaluation-subtitle { margin-top: var(--space-4); }
+.matrix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-4); }
+.matrix-card { min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-muted); }
+.matrix-card figcaption { margin-bottom: var(--space-2); color: var(--ink-2); font-size: var(--text-2xs); font-weight: 700; }
+.matrix-card img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: var(--surface); border-radius: var(--r-xs); }
+.timeseries-toolbar { display: flex; align-items: end; gap: var(--space-2); }
 .timeseries-toolbar .field { width: min(240px, 100%); }
-.timeseries-chart { height: 300px; margin-top: 10px; }
+.timeseries-chart { height: clamp(240px, 34vw, 300px); margin-top: var(--space-3); }
 .raw-swatch { background: #9aa99d; }
 .filtered-swatch { background: #397a63; }
 .anomaly-swatch { height: 9px !important; width: 9px !important; border-radius: 50% !important; background: #c95046; }
 .forecast-swatch { height: 0 !important; border-top: 2px dashed #d19a41; }
-.rag-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
-.rag-form textarea { width: 100%; min-height: 60px; padding: 9px; resize: vertical; border: 1px solid #dfe8df; border-radius: 8px; color: #273e32; background: #fcfdfb; font: inherit; font-size: 12px; }
-.rag-bubble { margin-top: 13px; padding: 12px; border: 1px solid #e1eae0; border-radius: 9px; background: #f9fbf8; }
-.rag-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #3e5f48; font-size: 11px; }
-.fallback-badge, .local-badge { padding: 3px 7px; border-radius: 99px; color: #785b2d; background: #fbf1de; font-size: 9px; }
-.local-badge { color: #37694d; background: #eaf3e8; }
-.rag-bubble > p { margin-top: 9px; color: #40594a; font-size: 11px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rag-sources { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 9px 0 0; padding-left: 17px; color: #73847a; font-size: 9px; }
-.form-error { margin-top: 9px; padding: 8px 10px; border-radius: 7px; color: #8d3f32; background: #fff0ed; font-size: 11px; line-height: 1.5; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 @media (max-width: 780px) {
   .lab-prediction-grid, .disease-grid { grid-template-columns: minmax(0, 1fr); }
@@ -917,11 +900,12 @@ onUnmounted(() => {
   .matrix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
-  .lab-section { padding: 13px; }
+  .lab-section { padding: var(--space-3); }
   .disease-image-frame img { height: 190px; }
-  .bound-row { grid-template-columns: minmax(77px, 1fr) minmax(54px, .9fr) minmax(54px, .9fr); }
+  .bound-row { grid-template-columns: minmax(78px, 1fr) minmax(54px, .9fr) minmax(54px, .9fr); }
   .bound-row > small { display: none; }
-  .rag-form { grid-template-columns: minmax(0, 1fr); }
+  .timeseries-toolbar { flex-wrap: wrap; }
+  .timeseries-toolbar .field { flex: 1 1 160px; }
   .matrix-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

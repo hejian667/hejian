@@ -260,7 +260,7 @@ onUnmounted(() => {
     <p v-if="listError" class="form-error history-feedback" role="alert">
       {{ listError }} <button class="text-button" type="button" @click="load">重试</button>
     </p>
-    <div v-else-if="loading" class="small-empty" role="status">正在加载记录…</div>
+    <div v-else-if="loading" class="small-empty is-loading" role="status">正在加载记录…</div>
     <div v-else-if="items.length" class="table-scroll">
       <table class="history-table" aria-label="历史预测记录" role="table">
         <thead role="rowgroup">
@@ -336,48 +336,60 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.history-heading { flex-wrap: wrap; gap: 10px; padding: 16px 18px; }
-.heading-label { display: flex; align-items: center; gap: 10px; }
-.heading-label h2 { color: var(--heading); font-size: 17px; }
-.heading-label p { margin-top: 3px; color: #586e60; font-size: 11px; }
-.history-filters { display: grid; grid-template-columns: repeat(2, minmax(112px, 1fr)) repeat(2, minmax(104px, .9fr)) auto; gap: 9px; padding: 0 18px 15px; align-items: end; }
+.history-heading { flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.heading-label { display: flex; align-items: center; gap: var(--space-3); }
+.heading-label h2 { color: var(--ink); font-size: var(--text-lg); }
+.heading-label p { margin-top: 3px; color: var(--ink-3); font-size: var(--text-xs); }
+.history-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(112px, 1fr)) repeat(2, minmax(104px, .9fr)) auto;
+  align-items: end;
+  gap: var(--space-3);
+  padding: 0 var(--space-5) var(--space-4);
+}
 .history-with-plot { grid-template-columns: minmax(120px, 1fr) repeat(2, minmax(112px, 1fr)) repeat(2, minmax(104px, .9fr)) auto; }
 .history-filters .field { min-width: 0; }
-.filter-actions { display: flex; align-items: center; gap: 7px; }
-.history-feedback { margin: 0 18px 12px; }
-.history-table th, .history-table td { padding: 11px 18px; }
+.filter-actions { display: flex; align-items: center; gap: var(--space-2); }
+.history-feedback { margin: 0 var(--space-5) var(--space-3); }
+.history-table th, .history-table td { padding: 11px var(--space-5); }
 .history-table th:last-child, .record-action { text-align: right; }
-.record-time { color: #344e40; }
-.record-kind { font-weight: 670; }
-.record-plot { display: block; margin-top: 3px; color: var(--muted); font-weight: 500; overflow-wrap: anywhere; }
-.record-outcome { line-height: 1.55; }
-.record-outcome small { margin-right: 4px; color: #5f7668; font-size: 10px; }
+.record-time { color: var(--ink); }
+.record-kind { font-weight: 700; }
+.record-plot { display: block; margin-top: 3px; color: var(--ink-3); font-weight: 500; overflow-wrap: anywhere; }
+.record-outcome { line-height: var(--leading-normal); }
+.record-outcome small { margin-right: 4px; color: var(--ink-3); font-size: var(--text-2xs); }
 .detail-dialog { width: min(905px, calc(100vw - 24px)); padding: 0; }
 .detail-dialog[open] { display: flex; flex-direction: column; }
-.dialog-header { align-items: center; margin: 0; padding: 16px 18px; border-bottom: 1px solid var(--line); }
-.dialog-header h2 { font-size: 19px; }
-.detail-content { min-height: 0; padding: 15px 18px 18px; overflow: auto; overscroll-behavior: contain; }
-.detail-actions { display: grid; gap: 7px; padding: 12px 18px; border-top: 1px solid var(--line); }
-.detail-buttons, .delete-confirm { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.delete-confirm p { flex: 1 1 180px; color: #843e34; font-size: 12px; }
-.danger-button { border-color: #eddcd6; color: #9b4337; }
-.danger-button:hover:not(:disabled) { background: #fff0ec; }
+.dialog-header { align-items: center; margin: 0; padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--border); }
+.dialog-header h2 { font-size: var(--text-xl); }
+.detail-content { min-height: 0; padding: var(--space-4) var(--space-5) var(--space-5); overflow: auto; overscroll-behavior: contain; }
+.detail-actions { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border); }
+.detail-buttons, .delete-confirm { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.delete-confirm p { flex: 1 1 180px; color: var(--danger); font-size: var(--text-xs); }
 @media (max-width: 980px) {
   .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-actions { grid-column: 1 / -1; justify-content: end; }
 }
 @media (max-width: 620px) {
-  .history-heading, .history-filters { padding-inline: 12px; }
-  .history-feedback { margin-inline: 12px; }
+  .history-heading, .history-filters { padding-inline: var(--space-3); }
+  .history-feedback { margin-inline: var(--space-3); }
   .history-table, .history-table tbody { display: block; }
   .history-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .history-table tbody tr { display: grid; grid-template-areas: 'time action' 'kind source' 'outcome outcome'; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 8px; padding: 11px 13px; border-block-start: 1px solid var(--line); }
+  .history-table tbody tr {
+    display: grid;
+    grid-template-areas: 'time action' 'kind source' 'outcome outcome';
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px var(--space-2);
+    padding: var(--space-3);
+    border-block-start: 1px solid var(--border);
+  }
   .history-table td { padding: 0; border: 0; }
-  .record-time { grid-area: time; font-weight: 690; }
+  .record-time { grid-area: time; font-weight: 700; }
   .record-kind { grid-area: kind; }
   .record-source { grid-area: source; justify-self: end; }
   .record-outcome { grid-area: outcome; }
   .record-action { grid-area: action; }
-  .dialog-header, .detail-content, .detail-actions { padding-inline: 12px; }
+  .dialog-header, .detail-content, .detail-actions { padding-inline: var(--space-3); }
 }
 </style>

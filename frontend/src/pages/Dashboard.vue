@@ -336,7 +336,10 @@ onUnmounted(() => {
         </div>
         <EnvironmentChart v-if="snapshot?.series.length" :key="`${snapshot.mode}:${snapshot.device_id}`"
           :readings="snapshot.series" :hours="hours" />
-        <div v-else class="chart-empty"><Activity :size="25" /><span>{{ status === 'loading' ? '正在加载趋势' : '当前时间范围暂无采样' }}</span></div>
+        <div v-else class="chart-empty" :class="{ 'is-loading': status === 'loading' }" role="status">
+          <Activity v-if="status !== 'loading'" :size="24" />
+          <span>{{ status === 'loading' ? '正在加载趋势' : '当前时间范围暂无采样' }}</span>
+        </div>
       </section>
 
       <section class="panel nutrients-panel" aria-labelledby="nutrients-title">
@@ -377,32 +380,28 @@ onUnmounted(() => {
 .dashboard { --radar-height: clamp(235px, 26vh, 295px); }
 .field-badge { max-width: min(48vw, 520px); }
 .field-badge > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dashboard .page-heading { margin-bottom: 15px; }
-.monitor-overview { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); gap: 16px; }
-.field-hero { min-height: 158px; }
-.field-hero h2 { font-size: clamp(24px, 2.6vw, 35px); }
-.fleet-panel { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px 15px; }
+.dashboard .page-heading { margin-bottom: var(--space-4); }
+.monitor-overview { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); gap: var(--space-4); }
+.fleet-panel { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
 .fleet-panel .section-heading { margin-bottom: 0; }
-.fleet-scope { color: #526a5b; font-size: 11px; white-space: nowrap; }
-.fleet-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; }
-.fleet-counts > div { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 2px; padding: 7px 9px; border-radius: 7px; background: #f3f6f2; }
-.fleet-counts dt { font-size: 11px; color: #52685a; }
-.fleet-counts dd { margin: 0; color: #344a3d; font-size: 24px; font-weight: 740; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.fleet-counts > div:nth-child(2) { background: #eaf4e9; }
-.fleet-counts > div:nth-child(2) dd { color: #2f6b4b; }
-.fleet-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #52685a; font-size: 11px; }
+.fleet-scope { color: var(--ink-3); font-size: var(--text-2xs); white-space: nowrap; }
+.fleet-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin: 0; }
+.fleet-counts > div { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 2px; padding: var(--space-2); border-radius: var(--r-sm); background: var(--surface-muted); }
+.fleet-counts dt { color: var(--ink-3); font-size: var(--text-2xs); white-space: nowrap; }
+.fleet-counts dd { margin: 0; color: var(--ink); font-size: var(--text-2xl); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fleet-counts > div:nth-child(2) { background: var(--brand-soft); }
+.fleet-counts > div:nth-child(2) dd { color: var(--brand-ink); }
+.fleet-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--ink-3); font-size: var(--text-2xs); }
 .fleet-meta > span { display: inline-flex; align-items: center; gap: 6px; }
-.fleet-meta .status-dot[data-live="false"], .waiting-pill .status-dot { background: #b18a49; }
-.waiting-pill { background: #fbf2df; border-color: #f6e9cd; color: #795a26; }
-.monitor-transport { color: #52685a; padding-inline: 6px; font-size: 11px; }
+.fleet-meta .status-dot[data-live="false"], .waiting-pill .status-dot { background: #c08d3e; }
+.monitor-transport { color: var(--ink-3); font-size: var(--text-2xs); }
 .metric-reading strong { animation: reading-update .35s ease-out both; }
-.metric-card[data-alert="true"] { border-color: #ddba83; background: #fffbf3; }
-.alerts-panel { align-items: center; min-height: 58px; }
-.alerts-panel[data-active="true"] { border-color: #ead2af; background: #fffcf6; }
-.alerts-panel[data-active="true"] .section-title > svg { color: #996226; }
+.alerts-panel { min-height: 58px; }
+.alerts-panel[data-active="true"] { border-color: #ead5b2; background: #fffcf6; }
+.alerts-panel[data-active="true"] .section-title > svg { color: var(--warn); }
 .chart-panel, .nutrients-panel { display: flex; flex-direction: column; }
-.chart-heading { align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.chart-legend { flex-wrap: wrap; margin-block: 5px 2px; }
+.chart-heading { align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.chart-legend { margin-block: var(--space-2) var(--space-1); }
 .chart-legend i.legend-temperature { border-top: 2px solid #a95d32; }
 .chart-legend i.legend-humidity { border-top: 2px dashed #367a92; }
 .chart-legend i.legend-ph { border-top: 2px solid #805da1; }
@@ -416,16 +415,14 @@ onUnmounted(() => {
   to { opacity: 1; }
 }
 @media (max-width: 900px) {
-  .monitor-overview { gap: 10px; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+  .monitor-overview { gap: var(--space-3); grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
 }
 @media (max-width: 820px) {
-  .chart-grid { grid-template-columns: minmax(0, 1fr); }
+  .monitor-overview { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
-  .monitor-overview { grid-template-columns: minmax(0, 1fr); }
-  .field-hero, .is-fullscreen .field-hero { min-height: 137px; }
-  .fleet-panel { padding: 12px; }
-  .fleet-counts > div { padding-inline: 11px; }
+  .field-hero, .is-fullscreen .field-hero { min-height: 140px; }
+  .fleet-panel { padding: var(--space-3); }
   .alerts-content { flex-basis: 49%; }
 }
 @media (prefers-reduced-motion: reduce) {

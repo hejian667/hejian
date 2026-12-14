@@ -86,15 +86,29 @@ onUnmounted(() => pending?.abort())
 </template>
 
 <style scoped>
-.plot-alerts { margin-top: 15px; padding: 13px 15px; }
-.plot-alerts .panel-heading { flex-wrap: wrap; gap: 7px; }
-.alert-history-actions { display: flex; align-items: center; gap: 7px; }
-.alert-history-actions select { max-width: 120px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 12px; }
-.alert-history-actions .icon-button { width: 30px; height: 30px; }
-.history-totals { margin: 8px 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.plot-alerts { margin-top: var(--space-4); padding: var(--space-3) var(--space-5); }
+.plot-alerts .panel-heading { flex-wrap: wrap; gap: var(--space-2); padding: 0; }
+.alert-history-actions { display: flex; align-items: center; gap: var(--space-2); }
+.alert-history-actions select {
+  max-width: 130px;
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-xs);
+}
+.alert-history-actions .icon-button { width: var(--control-h-sm); height: var(--control-h-sm); }
+.plot-alerts > .form-error { margin-top: var(--space-3); }
+.plot-alerts > .subtle { display: block; margin-top: var(--space-2); }
+.history-totals { margin: var(--space-3) 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
 .history-totals > div { display: flex; align-items: baseline; gap: 5px; }
-.history-totals dt, .history-alert-list time { color: var(--muted); font-size: 11px; }
-.history-totals dd { margin: 0; color: var(--heading); font-size: 13px; font-weight: 690; }
+.history-totals dt, .history-alert-list time { color: var(--ink-3); font-size: var(--text-2xs); }
+.history-totals dd { margin: 0; color: var(--ink); font-size: var(--text-sm); font-weight: 700; }
 .history-alert-list { list-style: none; margin: 0; padding: 0; }
-.history-alert-list li { display: flex; flex-wrap: wrap; gap: 3px 12px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.history-alert-list li { display: flex; flex-wrap: wrap; gap: 3px var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border); font-size: var(--text-xs); }
+@media (max-width: 680px) {
+  .plot-alerts { padding: var(--space-3); }
+}
 </style>

@@ -48,16 +48,16 @@ const inputCrop = computed(() => props.record.input_crop ?? (props.record.kind =
 </template>
 
 <style scoped>
-.record-detail-layout { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); align-items: start; gap: 16px; }
-.record-detail-layout h3 { color: var(--heading); font-size: 14px; }
-.record-result > h3 { margin-bottom: 11px; }
-.record-input { margin-top: 18px; }
-.record-input-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; }
-.record-input-heading > span, .record-radar figcaption { color: #576d60; font-size: 11px; }
-.preview-readings { margin: 10px 0 0; }
-.preview-readings dd { min-width: 0; margin: 0; color: #254637; font-size: 14px; font-weight: 680; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.record-radar { min-width: 0; margin: 0; padding: 14px 12px 13px; border: 1px solid #e3ebe2; border-radius: 10px; background: #fbfcfa; }
-.record-radar figcaption { text-align: center; line-height: 1.5; }
+.record-detail-layout { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); align-items: start; gap: var(--space-4); }
+.record-detail-layout h3 { color: var(--ink); font-size: var(--text-md); }
+.record-result > h3 { margin-bottom: var(--space-3); }
+.record-input { margin-top: var(--space-5); }
+.record-input-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px var(--space-3); }
+.record-input-heading > span, .record-radar figcaption { color: var(--ink-3); font-size: var(--text-2xs); }
+.preview-readings { margin: var(--space-3) 0 0; }
+.preview-readings dd { min-width: 0; margin: 0; color: var(--ink); font-size: var(--text-md); font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.record-radar { min-width: 0; margin: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-muted); }
+.record-radar figcaption { margin-top: var(--space-2); text-align: center; line-height: var(--leading-normal); }
 .record-plan { grid-column: 1 / -1; }
 @media (max-width: 690px) {
   .record-detail-layout { grid-template-columns: minmax(0, 1fr); }

@@ -31,6 +31,7 @@ def test_npu_generation_failure_retries_on_cpu(tmp_path, monkeypatch):
     monkeypatch.setattr(local_llm_service, "MODEL_PATH", tmp_path)
     monkeypatch.setattr(local_llm_service, "REQUESTED_DEVICE", "NPU")
     monkeypatch.setattr(local_llm_service, "_PIPELINE", None)
+    monkeypatch.setattr(local_llm_service, "_PIPELINE_KIND", None)
     monkeypatch.setattr(local_llm_service, "_ACTIVE_DEVICE", None)
     monkeypatch.setattr(local_llm_service, "_DEVICE_FALLBACK_REASON", None)
 
@@ -56,3 +57,40 @@ def test_npu_generation_failure_retries_on_cpu(tmp_path, monkeypatch):
     assert state["loaded"] is True
     assert state["active_device"] == "CPU"
     assert "NPU 推理失败" in state["fallback_reason"]
+
+
+def test_vlm_retries_on_cpu_when_gpu_cannot_load(tmp_path, monkeypatch):
+    for filename in ("openvino_language_model.xml", "openvino_language_model.bin", "tokenizer_config.json"):
+        (tmp_path / filename).write_text("local-test-artifact", encoding="utf-8")
+    monkeypatch.setattr(local_llm_service, "MODEL_PATH", tmp_path)
+    monkeypatch.setattr(local_llm_service, "REQUESTED_DEVICE", "GPU")
+    for name in ("_PIPELINE", "_PIPELINE_KIND", "_ACTIVE_DEVICE", "_DEVICE_FALLBACK_REASON"):
+        monkeypatch.setattr(local_llm_service, name, None)
+
+    attempts = []
+
+    class FakeVLM:
+        def __init__(self, _path, device):
+            attempts.append(device)
+            if device == "GPU":
+                raise RuntimeError("GPU compile failure")
+
+        def generate(self, prompt, *, generation_config):
+            assert generation_config.max_new_tokens == 40
+            assert generation_config.do_sample is False
+            return SimpleNamespace(texts=[prompt])
+
+    openvino = ModuleType("openvino")
+    openvino.Core = lambda: SimpleNamespace(available_devices=["CPU", "GPU"])
+    genai = ModuleType("openvino_genai")
+    genai.VLMPipeline = FakeVLM
+    genai.GenerationConfig = SimpleNamespace
+    monkeypatch.setitem(__import__("sys").modules, "openvino", openvino)
+    monkeypatch.setitem(__import__("sys").modules, "openvino_genai", genai)
+
+    assert local_llm_service.generate("本地问答", max_new_tokens=40) == "本地问答"
+    assert attempts == ["GPU", "CPU"]
+    state = local_llm_service.status()
+    assert state["requested_device"] == "GPU"
+    assert state["active_device"] == "CPU"
+    assert "GPU 加载失败" in state["fallback_reason"]
