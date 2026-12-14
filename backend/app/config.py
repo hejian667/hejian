@@ -245,18 +245,23 @@ class Settings(BaseSettings, AssistantModelSettings):
             usernames = (self.mqtt_username, self.mqtt_device_username)
             if any(not re.fullmatch(USERNAME_PATTERN, username) for username in usernames):
                 raise ValueError("MQTT 用户名只能包含 3–48 位 ASCII 安全字符")
-            passwords = (
-                self.mqtt_password, self.mqtt_device_password, self.emqx_dashboard_password,
-            )
-            if any(len(secret) < 20 or "\n" in secret or "\r" in secret for secret in passwords):
-                raise ValueError("MQTT 与 Dashboard 密码必须至少 20 位且不含换行")
-            if len(set(passwords)) != 3:
-                raise ValueError("ESP32、后端和 EMQX Dashboard 必须使用不同密码")
-            if len(self.emqx_node_cookie) < 32 or any(
-                character.isspace() for character in self.emqx_node_cookie
-            ):
-                raise ValueError("AGRI_EMQX_NODE_COOKIE 必须至少 32 位且不含空格")
-            if self.emqx_node_cookie in passwords:
-                raise ValueError("EMQX 节点 Cookie 必须与设备和 Dashboard 密码不同")
+            mqtt_passwords = (self.mqtt_password, self.mqtt_device_password)
+            if any(len(secret) < 20 or "\n" in secret or "\r" in secret for secret in mqtt_passwords):
+                raise ValueError("ESP32 和后端 MQTT 密码必须至少 20 位且不含换行")
+            if len(set(mqtt_passwords)) != 2:
+                raise ValueError("ESP32 和后端 MQTT 账户必须使用不同密码")
+            if self.emqx_dashboard_password:
+                dashboard_password = self.emqx_dashboard_password
+                if len(dashboard_password) < 20 or "\n" in dashboard_password or "\r" in dashboard_password:
+                    raise ValueError("EMQX Dashboard 密码必须至少 20 位且不含换行")
+                if dashboard_password in mqtt_passwords:
+                    raise ValueError("EMQX Dashboard 密码必须与 MQTT 密码不同")
+            if self.emqx_node_cookie:
+                if len(self.emqx_node_cookie) < 32 or any(
+                    character.isspace() for character in self.emqx_node_cookie
+                ):
+                    raise ValueError("AGRI_EMQX_NODE_COOKIE 必须至少 32 位且不含空格")
+                if self.emqx_node_cookie in (*mqtt_passwords, self.emqx_dashboard_password):
+                    raise ValueError("EMQX 节点 Cookie 必须与其他服务凭据不同")
         return self
 

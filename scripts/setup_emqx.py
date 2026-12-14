@@ -51,6 +51,17 @@ def main():
     secrets = (*users.values(), settings.emqx_dashboard_password, settings.emqx_node_cookie)
     if any(secret.startswith("REPLACE_") for secret in secrets):
         raise SystemExit("请先将 .env.local 中的演示密钥替换成独立的随机凭据。")
+    passwords = (*users.values(), settings.emqx_dashboard_password)
+    if any(len(secret) < 20 or "\n" in secret or "\r" in secret for secret in passwords):
+        raise SystemExit("ESP32、后端和 EMQX Dashboard 密码必须至少 20 位且不含换行。")
+    if len(set(passwords)) != len(passwords):
+        raise SystemExit("ESP32、后端和 EMQX Dashboard 必须使用不同密码。")
+    if len(settings.emqx_node_cookie) < 32 or any(
+        character.isspace() for character in settings.emqx_node_cookie
+    ):
+        raise SystemExit("EMQX 节点 Cookie 必须至少 32 位且不含空格。")
+    if settings.emqx_node_cookie in passwords:
+        raise SystemExit("EMQX 节点 Cookie 必须与其他服务凭据不同。")
     certificate_directory = ROOT / "deploy" / "emqx" / "certs"
     required_certificates = [
         certificate_directory / "fullchain.pem",

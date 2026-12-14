@@ -32,7 +32,11 @@
 #define MQTT_TOPIC_PREFIX "hejian/devices/"
 #define MQTT_TOPIC_SUFFIX "/telemetry"
 
-#define NTP_SERVER_1 "pool.ntp.org"
+// In local demos the MQTT host also provides LAN time. Override in secrets.h
+// when the NTP service uses a different address.
+#ifndef NTP_SERVER_1
+#define NTP_SERVER_1 MQTT_HOST
+#endif
 #define NTP_SERVER_2 "ntp.tencent.com"
 
 // Match the current backend SensorValues limits.

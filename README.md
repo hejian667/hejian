@@ -94,7 +94,30 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-platform
 
 桌面上有「关闭禾见智慧农业预测平台」快捷方式，可一键关闭项目启动的本地网页服务。也可运行 `scripts\stop-platform.ps1`。脚本只关闭由本项目虚拟环境启动的平台进程。
 
-前端只显示设备经 MQTT 上报的读数。零配置启动时监测页会显示等待设备上报状态，不会填入生成的传感器读数。需要演示设备数据时，可按下方说明运行独立 MQTT 模拟器。FastAPI OpenAPI 文档位于 `/docs`。
+监测页支持 MQTT 硬件读数和 ESP32 BLE 实时读数。零配置启动时会显示等待设备上报状态，不会填入生成的传感器读数。需要演示平台数据链路时，可按下方说明运行独立 MQTT 模拟器。FastAPI OpenAPI 文档位于 `/docs`。
+
+### Windows 本地硬件演示
+
+本机离线演示可在平台电脑上运行 Mosquitto 与 InfluxDB 2，让 ESP32 和后端连接同一局域网中的 MQTT broker。后端使用 `127.0.0.1:8086` 上的本地 InfluxDB 2。将电脑的局域网地址分别填入被 Git 忽略的 `.env.local` 中的 `AGRI_MQTT_HOST`，以及 `firmware/include/secrets.h` 中的 `MQTT_HOST`。本地 Mosquitto 使用 `1883` 端口，在 `.env.local` 中设置 `AGRI_MQTT_PORT=1883`、`AGRI_MQTT_TLS=false`，在 `secrets.h` 中设置 `MQTT_PORT 1883`、`MQTT_TLS_ENABLED 0`。设备和后端使用不同的 MQTT 账号与密码。固件默认使用 MQTT 主机作为局域网时间服务器。若 NTP 服务运行在另一台设备，可在 `secrets.h` 中单独设置 `NTP_SERVER_1`。
+
+Mosquitto Windows 服务需监听 `127.0.0.1:1883` 和电脑的局域网 IPv4 地址，并配置 `allow_anonymous false` 与密码文件。配置脚本会检查这些前置条件。建议在路由器中为电脑保留固定局域网地址。
+
+首次设置 MQTT 和 Windows Time 局域网服务时，在管理员 PowerShell 中输入电脑 IPv4 地址和局域网 CIDR，再运行配置脚本：
+
+```powershell
+$brokerAddress = Read-Host "电脑的局域网 IPv4 地址"
+$lanRange = Read-Host "局域网 CIDR"
+.\scripts\configure-local-lan-services.ps1 -BrokerAddress $brokerAddress -LanRange $lanRange
+```
+
+之后启动本地数据库和平台：
+
+```powershell
+.\scripts\start-local-influxdb.ps1
+.\scripts\start-platform.ps1
+```
+
+本机 InfluxDB 数据保存在 `.runtime\influxdb`。首次启动后，在 `http://127.0.0.1:8086` 完成 InfluxDB 初始化，并将生成的令牌填入被 Git 忽略的 `.env.local`。Mosquitto 密码文件和运行数据保存在安装目录下的 `local-data` 文件夹。本地连接信息只写入被 Git 忽略的 `.env.local` 和 `firmware/include/secrets.h`。修改固件连接设置后，需要重新编译并上传 ESP32。
 
 ### 管理员初始化与账号管理
 

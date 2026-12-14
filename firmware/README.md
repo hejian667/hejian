@@ -20,7 +20,7 @@ RS485 接 ESP32 UART2，RX 为 GPIO 16，TX 为 GPIO 17。Modbus 参数为 4800 
 
 ## 配置与构建
 
-将 `include/secrets.example.h` 复制为被 Git 忽略的 `include/secrets.h`，填写设备实际使用的 Wi-Fi、MQTT broker 和凭据。TLS 模式下还要提供受信任的根证书。局域网内无 TLS 的 broker 可将 `MQTT_TLS_ENABLED` 设为 `0`。不要提交 `secrets.h` 或含凭据的固件镜像。
+将 `include/secrets.example.h` 复制为被 Git 忽略的 `include/secrets.h`，填写设备实际使用的 Wi-Fi、MQTT broker 和凭据。TLS 模式下还要提供受信任的根证书。局域网内无 TLS 的 broker 可将 `MQTT_TLS_ENABLED` 设为 `0`。默认 NTP 主机与 MQTT broker 相同，离线局域网演示时可让同一台电脑提供 MQTT 和 Windows Time 服务；若 NTP 服务在其他设备上，可在 `secrets.h` 中单独设置 `NTP_SERVER_1`。不要提交 `secrets.h` 或含凭据的固件镜像。
 
 Arduino CLI 示例：
 
@@ -33,3 +33,5 @@ arduino-cli monitor --port COMx --config 115200
 将 `COMx` 替换为设备管理器显示的串口。`huge_app` 分区用于容纳 BLE 和 OLED 固件。它没有第二个 OTA 应用槽，固件更新需通过 USB 串口完成。
 
 MQTT 以 QoS 1 发布到 `hejian/devices/{DEVICE_ID}/telemetry`。采样周期为 5 秒。OLED 显示最近一次有效的传感器读数及 Wi-Fi、MQTT 状态。
+
+独立的 DHT22、OLED 和只读 Modbus 诊断程序见 [hardware_test](../hardware_test/README.md)。
