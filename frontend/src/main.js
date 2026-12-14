@@ -3,6 +3,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './App.vue'
 import '@fontsource-variable/dm-sans/wght.css'
 import './style.css'
+import { refreshProfile, workspace } from './data'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -21,6 +22,18 @@ const router = createRouter({
     if (to.hash) return { el: to.hash, top: 12 }
     return { top: 0 }
   },
+})
+
+router.beforeEach(async (to) => {
+  if (to.path === '/account') return true
+  try {
+    const profile = await refreshProfile()
+    if (profile.user) return true
+  } catch {
+    // Account.vue shows the login form and connection error when the session service is unavailable.
+    workspace.profile = null
+  }
+  return { path: '/account', query: { next: to.fullPath } }
 })
 
 createApp(App).use(router).mount('#app')

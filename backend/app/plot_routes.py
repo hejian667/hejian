@@ -3,21 +3,21 @@
 from datetime import UTC
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from .api import DB, get_device
-from .database import BrowserSession, Plot, PlotBinding, Prediction, now_utc
+from .api import DB, get_current_user, get_device
+from .database import Plot, PlotBinding, Prediction, now_utc
 from .plots import change_binding, default_plot, owned_plot
 from .schemas import ApiResponse, PlotId, PlotInput, PlotRoster, PlotStats, PlotStatsQuery, PlotView
-from .sessions import current_session, issue_session, owner
+from .sessions import current_session, owner
 from .telemetry import StoreUnavailable
 from .telemetry_routes import history_period, telemetry_target
 
-router = APIRouter(prefix="/plots", tags=["地块与温室"])
+router = APIRouter(prefix="/plots", tags=["地块与温室"], dependencies=[Depends(get_current_user)])
 
 
 def _has_binding(plot_id):
@@ -35,13 +35,13 @@ def _view(plot: Plot, has_hardware_history: bool) -> PlotView:
 
 def _session_plot(db: Session, request: Request, plot_id: str, *, active: bool = True) -> Plot:
     session = current_session(db, request)
-    return owned_plot(db, owner(session) if session else None, plot_id, active=active)
+    if session is None:
+        raise HTTPException(401, "请先登录")
+    return owned_plot(db, owner(session), plot_id, active=active)
 
 
-def _check_device(data: PlotInput, request: Request, session: BrowserSession):
+def _check_device(data: PlotInput, request: Request):
     if data.device_id is not None:
-        if session.user_id is None:
-            raise HTTPException(401, "请登录后绑定硬件设备")
         get_device(request.app.state.settings, data.device_id)
 
 
@@ -58,9 +58,11 @@ def _save(db: Session, plot: Plot, previous_device: str | None):
 
 
 @router.get("", response_model=ApiResponse[PlotRoster])
-def list_plots(request: Request, response: Response, db: DB):
+def list_plots(request: Request, db: DB):
     settings = request.app.state.settings
-    session = current_session(db, request) or issue_session(db, response, settings)
+    session = current_session(db, request)
+    if session is None:
+        raise HTTPException(401, "请先登录")
     owner_key = owner(session)
     query = select(Plot, _has_binding(Plot.id)).where(Plot.owner_key == owner_key).order_by(Plot.created_at, Plot.id)
     rows = db.execute(query).all()
@@ -75,9 +77,11 @@ def list_plots(request: Request, response: Response, db: DB):
 
 
 @router.post("", status_code=201, response_model=ApiResponse[PlotView])
-def create_plot(data: PlotInput, request: Request, response: Response, db: DB):
-    session = current_session(db, request) or issue_session(db, response, request.app.state.settings)
-    _check_device(data, request, session)
+def create_plot(data: PlotInput, request: Request, db: DB):
+    session = current_session(db, request)
+    if session is None:
+        raise HTTPException(401, "请先登录")
+    _check_device(data, request)
     plot = Plot(owner_key=owner(session), **data.model_dump())
     db.add(plot)
     _save(db, plot, None)
@@ -93,8 +97,10 @@ def get_plot(plot_id: PlotId, request: Request, db: DB):
 @router.put("/{plot_id}", response_model=ApiResponse[PlotView])
 def update_plot(plot_id: PlotId, data: PlotInput, request: Request, db: DB):
     session = current_session(db, request)
-    plot = owned_plot(db, owner(session) if session else None, plot_id)
-    _check_device(data, request, session)
+    if session is None:
+        raise HTTPException(401, "请先登录")
+    plot = owned_plot(db, owner(session), plot_id)
+    _check_device(data, request)
     previous_device = plot.device_id
     for field, value in data.model_dump().items():
         setattr(plot, field, value)

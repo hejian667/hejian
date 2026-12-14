@@ -98,7 +98,7 @@ class Prediction(Base):
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    # 账号记录用用户 ID，访客记录用随机会话凭证的摘要。
+    # 新记录使用用户 ID。历史匿名记录仍保留其会话凭证摘要。
     owner_key: Mapped[str] = mapped_column(String(64))
     plot_id: Mapped[str] = mapped_column(ForeignKey("plots.id"))
     # 来源单独保存以支持 manual、hardware 和 simulated 筛选。

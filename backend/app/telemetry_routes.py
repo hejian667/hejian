@@ -3,16 +3,16 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .api import get_device
+from .api import get_current_user, get_device
 from .config import Settings
 from .database import Plot
 from .plots import request_plot
 from .schemas import AlertHistory, ApiResponse, HistoryQuery, MonitorMode, PlotId, Reading, SensorHistory
 from .telemetry import DEMO_DEVICE_ID, StoreUnavailable, TelemetryTarget
 
-router = APIRouter(tags=["遥测与告警"])
+router = APIRouter(tags=["遥测与告警"], dependencies=[Depends(get_current_user)])
 MAX_QUERY_WINDOW = timedelta(hours=24)
 
 

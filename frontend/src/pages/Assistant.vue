@@ -380,7 +380,7 @@ onUnmounted(() => {
           </div>
           <p v-else-if="lastField" class="composer-note">沿用本对话最近的地块资料 · {{ sourceLabel(lastField.source, lastField.device_id) }}</p>
           <textarea ref="composer" v-model="text" aria-label="农业问题" enterkeyhint="send" maxlength="2400" rows="2"
-            :placeholder="user ? '输入农业问题或描述叶片症状' : '登录后可提问和上传照片'"
+            placeholder="输入农业问题或描述叶片症状"
             :disabled="!user || sending || opening"
             @keydown.enter="sendOnEnter"></textarea>
           <div class="composer-toolbar">

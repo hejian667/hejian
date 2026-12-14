@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from .api import DB
+from .api import DB, get_current_user
 from .database import Plot, Prediction, new_id
 from .planting_plan import generate_planting_plan, planting_plan_text
 from .plots import default_plot, owned_plot
@@ -21,11 +21,13 @@ from .schemas import (
     RecommendationFeatures, RecommendationInput, SampleInput, Source, YieldFeatures, YieldInputs,
     YieldPredictionInput,
 )
-from .sessions import current_session, issue_session, owner
+from .sessions import current_session, owner
 from .telemetry import simulated_sample, simulation_device_id, simulation_time, threshold_alerts
 from .telemetry_routes import hardware_reading, telemetry_target
 
-router = APIRouter(prefix="/predictions", tags=["预测与记录"])
+router = APIRouter(
+    prefix="/predictions", tags=["预测与记录"], dependencies=[Depends(get_current_user)],
+)
 DEMO_PESTICIDE_KG_HA = 0.2
 RECOMMENDATION_CHECKS = {
     "temperature": ("温度", "复核播种期和生育期温度，确认推荐作物是否适合当前种植季。"),
@@ -50,14 +52,13 @@ class PredictionContext:
     plot: Plot
 
 
-def _prediction_context(request: Request, response: Response, db: Session, plot_id: str | None) -> PredictionContext:
+def _prediction_context(request: Request, db: Session, plot_id: str | None) -> PredictionContext:
     session = current_session(db, request)
-    if plot_id is not None:
-        plot = owned_plot(db, owner(session) if session else None, plot_id)
-    else:
-        session = session or issue_session(db, response, request.app.state.settings)
-        plot = default_plot(db, owner(session))
-    return PredictionContext(owner(session), plot)
+    if session is None:
+        raise HTTPException(401, "请先登录")
+    owner_key = owner(session)
+    plot = owned_plot(db, owner_key, plot_id) if plot_id is not None else default_plot(db, owner_key)
+    return PredictionContext(owner_key, plot)
 
 
 def _prediction_values(
@@ -126,11 +127,11 @@ def _save_prediction(
 
 
 @router.post("", response_model=ApiResponse[PredictionResult], status_code=201)
-def predict(data: PredictionInput, request: Request, response: Response, db: DB):
+def predict(data: PredictionInput, request: Request, db: DB):
     pesticide = _pesticide_for(data.source, data.pesticide_kg_ha)
     if data.crop is not None:
         _check_yield_inputs(request, data.crop, pesticide)
-    context = _prediction_context(request, response, db, data.plot_id)
+    context = _prediction_context(request, db, data.plot_id)
     values = _prediction_values(data, request, context)
     outcome = request.app.state.models.predict(values.features, data.crop, pesticide)
     return _save_prediction(
@@ -140,8 +141,8 @@ def predict(data: PredictionInput, request: Request, response: Response, db: DB)
 
 
 @router.post("/recommendation", response_model=ApiResponse[PredictionResult], status_code=201)
-def recommend_crop(data: RecommendationInput, request: Request, response: Response, db: DB):
-    context = _prediction_context(request, response, db, data.plot_id)
+def recommend_crop(data: RecommendationInput, request: Request, db: DB):
+    context = _prediction_context(request, db, data.plot_id)
     values = _prediction_values(data, request, context)
     outcome = request.app.state.models.recommend(values.features)
     alerts = threshold_alerts(values.features, request.app.state.settings.alert_thresholds.model_dump())
@@ -158,10 +159,10 @@ def recommend_crop(data: RecommendationInput, request: Request, response: Respon
 
 
 @router.post("/yield", response_model=ApiResponse[PredictionResult], status_code=201)
-def predict_yield(data: YieldPredictionInput, request: Request, response: Response, db: DB):
+def predict_yield(data: YieldPredictionInput, request: Request, db: DB):
     pesticide = _pesticide_for(data.source, data.pesticide_kg_ha)
     _check_yield_inputs(request, data.crop, pesticide)
-    context = _prediction_context(request, response, db, data.plot_id)
+    context = _prediction_context(request, db, data.plot_id)
     values = _prediction_values(data, request, context)
     inputs = YieldInputs.model_validate({
         **values.features.model_dump(exclude={"ph"}), "crop": data.crop, "pesticide_kg_ha": pesticide,
@@ -207,10 +208,10 @@ def plot_snapshot(row) -> dict:
 @router.get("", response_model=ApiResponse[PredictionHistory])
 def history(request: Request, db: DB, query: Annotated[PredictionHistoryQuery, Query()]):
     session = current_session(db, request)
-    if query.plot_id is not None:
-        owned_plot(db, owner(session) if session else None, query.plot_id, active=False)
     if session is None:
-        return ApiResponse(data=PredictionHistory(items=[], total=0))
+        raise HTTPException(401, "请先登录")
+    if query.plot_id is not None:
+        owned_plot(db, owner(session), query.plot_id, active=False)
     conditions = _history_conditions(owner(session), query)
     total = db.scalar(select(func.count()).select_from(Prediction).where(*conditions))
     snapshots = db.execute(
@@ -240,14 +241,14 @@ def export_predictions(request: Request, db: DB, query: Annotated[PredictionExpo
         filename = f"hejian-prediction-{query.prediction_id}.csv"
     else:
         session = current_session(db, request)
-        snapshots = ()
+        if session is None:
+            raise HTTPException(401, "请先登录")
         if query.plot_id is not None:
-            owned_plot(db, owner(session) if session else None, query.plot_id, active=False)
-        if session is not None:
-            conditions = _history_conditions(owner(session), query)
-            snapshots = (
-                plot_snapshot(row) for row in db.execute(snapshot_query(*conditions).execution_options(yield_per=256))
-            )
+            owned_plot(db, owner(session), query.plot_id, active=False)
+        conditions = _history_conditions(owner(session), query)
+        snapshots = (
+            plot_snapshot(row) for row in db.execute(snapshot_query(*conditions).execution_options(yield_per=256))
+        )
         filename = "hejian-predictions.csv"
     return StreamingResponse(
         prediction_csv(snapshots), media_type="text/csv",
