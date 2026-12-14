@@ -1,12 +1,14 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, ChevronDown, History,
-  MapPin, Maximize, Minimize, Minus, Radar, Server, Wheat,
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, ChevronDown,
+  History, MapPin, Maximize, Minimize, Minus,
+  Radar, Server, Wheat,
 } from '@lucide/vue'
 import EnvironmentChart from '../components/EnvironmentChart.vue'
 import ParameterRadar from '../components/ParameterRadar.vue'
 import PlotAlertHistory from '../components/PlotAlertHistory.vue'
+import { bluetoothState } from '../bluetooth'
 import {
   activePlot, api, canUseMonitoring, metrics, monitorLabels, refreshPlots,
   selectDevice, sourceLabel as labelSource, timeLabel, workspace,
@@ -24,11 +26,24 @@ let socket
 let reconnectDelay = 1000
 let mounted = false
 
-const fieldName = computed(() => activePlot.value?.name || snapshot.value?.device_id || workspace.device || '等待设备')
+const fieldName = computed(() => bluetoothState.mode === 'bluetooth'
+  ? bluetoothState.deviceName || '蓝牙设备'
+  : activePlot.value?.name || snapshot.value?.device_id || workspace.device || '等待设备')
 const status = computed(() => failed.value ? 'error' : snapshot.value?.status || 'loading')
 const latest = computed(() => snapshot.value?.latest)
+const metricReading = computed(() => {
+  if (bluetoothState.mode !== 'bluetooth') return latest.value
+  if (!bluetoothState.telemetry) return null
+  return {
+    ...bluetoothState.telemetry,
+    nitrogen: latest.value?.nitrogen,
+    phosphorus: latest.value?.phosphorus,
+    potassium: latest.value?.potassium,
+  }
+})
+const bluetoothMetrics = new Set(['temperature', 'humidity', 'ph'])
 const deltas = computed(() => {
-  if (!latest.value) return {}
+  if (bluetoothState.mode === 'bluetooth' || !latest.value) return {}
   const threshold = Date.parse(latest.value.sampled_at) - 3600000
   const reference = snapshot.value.series.findLast((sample) => Date.parse(sample.sampled_at) <= threshold)
   if (!reference) return {}
@@ -58,6 +73,12 @@ const brokerLabel = computed(() => {
 })
 const transportLabels = { websocket: 'WebSocket 推送', polling: 'HTTP 轮询', connecting: '正在连接' }
 const source = computed(() => {
+  if (bluetoothState.mode === 'bluetooth') {
+    if (bluetoothState.status === 'connected') return `蓝牙采集 · ${bluetoothState.deviceName || 'ESP32'}`
+    if (bluetoothState.status === 'connecting') return '蓝牙连接中'
+    if (bluetoothState.status === 'error') return '蓝牙连接失败'
+    return '蓝牙模式 · 等待设备'
+  }
   const device = snapshot.value?.device_id || activePlot.value?.device_id || workspace.device
   return snapshot.value?.latest ? labelSource('hardware', device) : '等待设备采样'
 })
@@ -275,7 +296,10 @@ onUnmounted(() => {
       <div class="section-heading">
         <div class="section-title"><Activity :size="18" /><h2 id="metrics-title">监测指标</h2></div>
         <div class="metric-tools">
-          <span class="pill green-pill" :class="{ 'waiting-pill': !snapshot?.latest }"><i class="status-dot"></i>{{ source }}</span>
+          <span class="pill green-pill"
+            :class="{ 'waiting-pill': bluetoothState.mode === 'bluetooth' ? !metricReading : !snapshot?.latest }">
+            <i class="status-dot"></i>{{ source }}
+          </span>
           <span class="monitor-transport">{{ transportLabels[transport] }}</span>
         </div>
       </div>
@@ -289,7 +313,11 @@ onUnmounted(() => {
             <h3>{{ metric.label }}</h3>
           </div>
           <div class="metric-reading">
-            <strong :key="latest?.sampled_at">{{ latest ? latest[metric.key].toFixed(metric.precision) : '—' }}</strong>
+            <strong :key="metricReading?.sampled_at">
+              {{ bluetoothState.mode === 'bluetooth'
+                ? Number.isFinite(metricReading?.[metric.key]) ? metricReading[metric.key].toFixed(metric.precision) : '—'
+                : latest ? latest[metric.key].toFixed(metric.precision) : '—' }}
+            </strong>
             <span v-if="metric.unit">{{ metric.unit }}</span>
           </div>
           <div v-if="deltas[metric.key] !== undefined" class="metric-delta">
@@ -301,7 +329,15 @@ onUnmounted(() => {
             </span>
             <span>较 1 小时前</span>
           </div>
-          <div v-else class="metric-delta">{{ latest ? '最近采样' : '等待采样' }}</div>
+          <div v-else class="metric-delta">
+            {{ bluetoothState.mode === 'bluetooth'
+              ? Number.isFinite(metricReading?.[metric.key])
+                ? bluetoothMetrics.has(metric.key) ? '蓝牙实时读数' : '平台传感器数据'
+                : bluetoothMetrics.has(metric.key)
+                  ? bluetoothState.status === 'connecting' ? '正在连接蓝牙' : '等待蓝牙采样'
+                  : 'NPK 未标定'
+              : latest ? '最近采样' : '等待采样' }}
+          </div>
         </article>
       </div>
     </section>
