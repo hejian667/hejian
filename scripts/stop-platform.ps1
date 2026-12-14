@@ -61,6 +61,26 @@ try {
         $isPlatformServer = $commandLine -match '(?i)(?:^|\s)-m\s+uvicorn\s+backend\.app\.main:app(?:\s|$)'
         $isListeningOnExpectedPort = $commandLine -match $portArgument
 
+        if (-not $isProjectPython -and $isPlatformServer -and $isListeningOnExpectedPort) {
+            $parent = Get-CimInstance -ClassName Win32_Process `
+                -Filter "ProcessId = $($process.ParentProcessId)" -ErrorAction SilentlyContinue
+            if ($parent) {
+                $parentCommandLine = [string]$parent.CommandLine
+                $parentUsesProjectPython = $parentCommandLine -match $pythonArgument
+                $parentIsPlatformServer = $parentCommandLine -match '(?i)(?:^|\s)-m\s+uvicorn\s+backend\.app\.main:app(?:\s|$)'
+                $parentUsesExpectedPort = $parentCommandLine -match $portArgument
+                if ($parentUsesProjectPython -and $parentIsPlatformServer -and $parentUsesExpectedPort) {
+                    # The listening worker can report the base Python executable even when
+                    # the project virtual environment launched its matching parent process.
+                    Stop-Process -Id ([int]$parent.ProcessId) -Force -ErrorAction Stop
+                    $stopped.Add([int]$parent.ProcessId)
+                    Stop-Process -Id ([int]$processId) -Force -ErrorAction SilentlyContinue
+                    $stopped.Add([int]$processId)
+                    continue
+                }
+            }
+        }
+
         if (-not ($isProjectPython -and $isPlatformServer -and $isListeningOnExpectedPort)) {
             $skipped.Add([int]$processId)
             continue

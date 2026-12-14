@@ -12,8 +12,8 @@
 #include <math.h>
 #include <time.h>
 
-#include "../include/hardware_config.h"
 #include "../include/secrets.h"
+#include "../include/hardware_config.h"
 
 namespace {
 
