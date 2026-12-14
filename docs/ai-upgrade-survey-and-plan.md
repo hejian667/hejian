@@ -22,7 +22,7 @@
 | GET | `/api/monitor` | 监测快照与趋势 |
 | WebSocket | `/api/monitor/stream` | 推送监测快照、采样和告警 |
 | GET / PATCH | `/api/auth/me` | 查询账户及预测数 / 更新昵称 |
-| POST | `/api/auth/register` | 注册账户 |
+| GET / POST | `/api/auth/users` | 管理员查询或创建用户账号 |
 | POST | `/api/auth/login` | 登录 |
 | POST | `/api/auth/logout` | 注销 |
 | GET / POST | `/api/plots` | 列出地块 / 创建地块 |

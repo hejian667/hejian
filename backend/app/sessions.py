@@ -22,7 +22,13 @@ def current_session(db: Session, request: HTTPConnection) -> BrowserSession | No
         return None
     digest = hashlib.sha256(token.encode()).hexdigest()
     session = db.get(BrowserSession, digest)
-    return session if session and session.expires_at > now_utc() else None
+    if session is None or session.expires_at <= now_utc():
+        return None
+    if session.user_id:
+        user = db.get(User, session.user_id)
+        if user is None or not user.is_active:
+            return None
+    return session
 
 
 def issue_session(db: Session, response: Response, settings: Settings, user: User | None = None):

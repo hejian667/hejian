@@ -2,7 +2,8 @@ from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import (
-    JSON, DateTime, ForeignKey, Index, LargeBinary, String, Text, create_engine, event, inspect, select, update,
+    JSON, Boolean, DateTime, ForeignKey, Index, LargeBinary, String, Text, create_engine, event, false,
+    inspect, select, true, update,
 )
 from sqlalchemy.dialects.mysql import DATETIME, MEDIUMBLOB, VARCHAR, insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -34,6 +35,19 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(120), unique=True)
     nickname: Mapped[str] = mapped_column(String(24))
     password_hash: Mapped[str] = mapped_column(String(255))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+
+
+class AccountAudit(Base):
+    __tablename__ = "account_audit"
+    __table_args__ = (Index("ix_account_audit_created", "created_at", "id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    target_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    action: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
 
 
@@ -166,6 +180,21 @@ def upgrade_predictions(engine):
             ).values(plot_id=plot_id))
 
 
+def upgrade_users(engine):
+    # Existing accounts remain ordinary users until the configured administrator is promoted.
+    with engine.begin() as connection:
+        schema = inspect(connection)
+        columns = {column["name"] for column in schema.get_columns("users")}
+        if "is_admin" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0"
+            )
+        if "is_active" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"
+            )
+
+
 def open_database(settings: Settings):
     if settings.database_url:
         engine = create_engine(settings.database_url, pool_pre_ping=True, pool_recycle=1800)
@@ -181,6 +210,7 @@ def open_database(settings: Settings):
 
     try:
         Base.metadata.create_all(engine)
+        upgrade_users(engine)
         upgrade_predictions(engine)
     except Exception:
         engine.dispose()

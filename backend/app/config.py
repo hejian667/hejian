@@ -149,6 +149,8 @@ class Settings(BaseSettings, AssistantModelSettings):
     runtime_dir: Path = ROOT / "backend" / ".data"
     frontend_dir: Path = ROOT / "frontend" / "dist"
     database_url: str = ""
+    admin_email: str = ""
+    admin_password: SecretStr = SecretStr("")
     model_csv: Path | None = None
     crop_model_path: Path = DEFAULT_CROP_MODEL_PATH
     yield_model_path: Path = DEFAULT_YIELD_MODEL_PATH
@@ -192,6 +194,20 @@ class Settings(BaseSettings, AssistantModelSettings):
     def project_ca_file(cls, value: str | None) -> str | None:
         return str(ROOT / value) if value else value
 
+    @field_validator("admin_email")
+    @classmethod
+    def validate_admin_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        if email and (
+            len(email) > 120
+            or not re.fullmatch(
+                r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+",
+                email,
+            )
+        ):
+            raise ValueError("AGRI_ADMIN_EMAIL 邮箱格式不正确")
+        return email
+
     @property
     def device_ids(self) -> list[str]:
         return list(dict.fromkeys([
@@ -205,6 +221,11 @@ class Settings(BaseSettings, AssistantModelSettings):
 
     @model_validator(mode="after")
     def validate_configuration(self):
+        admin_password = self.admin_password.get_secret_value()
+        if admin_password and not self.admin_email:
+            raise ValueError("设置 AGRI_ADMIN_PASSWORD 时必须同时设置 AGRI_ADMIN_EMAIL")
+        if admin_password and len(admin_password) < 12:
+            raise ValueError("AGRI_ADMIN_PASSWORD 至少需要 12 个字符")
         if self.model_csv is not None and not self.model_csv.is_file():
             raise ValueError("AGRI_MODEL_CSV 必须指向存在的 CSV 文件")
         if any(not re.fullmatch(DEVICE_PATTERN, device) for device in self.device_ids):
