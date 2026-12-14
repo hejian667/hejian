@@ -102,11 +102,20 @@ class SensorValues(Features):
     rainfall: Rainfall | None = None
 
 
+class TelemetryValues(Features):
+    """允许硬件暂缺尚未标定的养分，同时要求空气数据和 pH 有效。"""
+
+    nitrogen: float | None = Field(default=None, ge=0, le=1999, description="土壤氮，mg/kg")
+    phosphorus: float | None = Field(default=None, ge=0, le=1999, description="土壤磷，mg/kg")
+    potassium: float | None = Field(default=None, ge=0, le=1999, description="土壤钾，mg/kg")
+    rainfall: Rainfall | None = None
+
+
 class RecommendationFeatures(SensorValues):
     rainfall: Rainfall
 
 
-class Reading(SensorValues):
+class Reading(TelemetryValues):
     sampled_at: AwareDatetime
 
 
@@ -115,7 +124,7 @@ class MqttPacket(BaseModel):
 
     device_id: DeviceId
     sampled_at: AwareDatetime
-    values: SensorValues
+    values: TelemetryValues
 
     @field_validator("sampled_at")
     @classmethod

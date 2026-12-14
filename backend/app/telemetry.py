@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from .config import Settings
 from .schemas import (
     FEATURES, AlertHistory, AlertSample, DemoScenario, FallbackReason, MonitorDevice, MonitorMode, MonitorResponse,
-    MqttPacket, Reading, SensorHistory, SensorValues, ThresholdAlert,
+    MqttPacket, Reading, SensorHistory, TelemetryValues, ThresholdAlert,
 )
 
 log = logging.getLogger(__name__)
@@ -115,13 +115,15 @@ def simulated_range(start: datetime, end: datetime, plot_id: str | None = None) 
 
 
 def threshold_alerts(
-    values: SensorValues | None, thresholds: dict[str, tuple[float, float]],
+    values: TelemetryValues | None, thresholds: dict[str, tuple[float, float]],
 ) -> list[ThresholdAlert]:
     if values is None:
         return []
     alerts = []
     for metric, (lower, upper) in thresholds.items():
         value = getattr(values, metric)
+        if value is None:
+            continue
         if value < lower:
             alerts.append(ThresholdAlert(metric=metric, direction="low", value=value, limit=lower))
         elif value > upper:
@@ -190,12 +192,12 @@ class InfluxStore:
             if interval else ""
         )
         newest = '|> sort(columns: ["_time"], desc: true) |> limit(n: resultLimit)' if limit else '|> sort(columns: ["_time"])'
-        complete = " and ".join(f"exists r.{name}" for name in FEATURES)
+        required = " and ".join(f"exists r.{name}" for name in ("temperature", "humidity", "ph"))
         operations = f"""
             |> filter(fn: (r) => contains(value: r._field, set: sensorFields))
             {aggregate}
             |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
-            |> filter(fn: (r) => {complete})
+            |> filter(fn: (r) => {required})
             |> group()
             {newest}
         """
@@ -207,7 +209,7 @@ class InfluxStore:
             return [
                 Reading(
                     sampled_at=record.get_time(), rainfall=record.values.get("rainfall"),
-                    **{key: record[key] for key in FEATURES},
+                    **{key: record.values.get(key) for key in FEATURES},
                 )
                 for record in records
             ]

@@ -12,6 +12,7 @@ deploy/emqx/certs/*
 frontend/node_modules/
 frontend/dist/
 firmware/.pio/
+firmware/build/
 firmware/include/secrets.h
 models/*.pth
 models/*.onnx

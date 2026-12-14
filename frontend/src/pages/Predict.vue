@@ -82,6 +82,9 @@ const sampleLabel = computed(() => {
 const sampleHint = computed(() => {
   if (!sample.value) return ''
   const missing = [
+    ['nitrogen', 'phosphorus', 'potassium'].some((key) =>
+      !sample.value.keys.includes(key) && form[key] == null,
+    ) && '已标定的氮、磷、钾',
     !sample.value.keys.includes('rainfall') && form.rainfall == null && '降雨量',
     isYield.value && !form.crop && '作物种类',
     isYield.value && form.pesticide_kg_ha == null && '农药用量',
@@ -223,7 +226,7 @@ onUnmounted(() => life.abort())
         <h1>智能预测</h1>
         <p>根据田间条件推荐作物、生成种植方案并估算单位面积产量。</p>
       </div>
-      <RouterLink to="/account#prediction-records" class="secondary-button prediction-history">
+      <RouterLink to="/history" class="secondary-button prediction-history">
         <ClipboardList :size="16" />预测记录<ArrowRight :size="15" />
       </RouterLink>
     </div>
