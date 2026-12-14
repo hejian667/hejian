@@ -148,7 +148,7 @@ onMounted(async () => {
       <p v-if="notice" class="form-success account-feedback" role="status">{{ notice }}</p>
     </section>
 
-    <div class="account-records" :inert="switchingSession" :aria-busy="switchingSession">
+    <div id="prediction-records" class="account-records" :inert="switchingSession" :aria-busy="switchingSession">
       <PredictionHistory :key="sessionRevision" />
     </div>
   </div>
