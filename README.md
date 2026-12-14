@@ -1,6 +1,6 @@
 # 禾见｜智慧农业预测平台
 
-面向中国大学生计算机设计大赛的双模式农业预测应用。首页即为可交互监测大屏，支持示范田模拟采样及 ESP32 硬件接入。
+面向中国大学生计算机设计大赛的农业监测与预测平台。首页展示 MQTT 设备采样，支持 ESP32 和独立虚拟设备。
 
 ![山地梯田实景摄影。图片来源 Pexels，源照片编号 6713735](frontend/public/terraces.jpg)
 
@@ -8,15 +8,15 @@
 
 ## 功能
 
-- **农业监测大屏** 一键切换硬件实时模式与模拟演示模式。大屏通过 WebSocket 更新六项指标、温湿度与 pH 趋势、氮磷钾雷达图、设备在线统计和异常告警，支持全屏答辩。
-- **多地块与温室** 工作台统一切换地块，按地块查看实时监测、告警统计、预测历史和导出记录。每个地块可独立运行模拟采样或绑定一台白名单设备。
-- **三种预测数据来源** 支持手动录入、模拟采样和指定 ESP32 的最新有效采样。作物推荐与产量预测各有表单和结果区。历史记录保存推理输入、建议和模型指标。
+- **农业监测大屏** 通过 WebSocket 展示 MQTT 设备上报的六项指标、环境趋势、氮磷钾雷达图、设备在线统计和异常告警，支持全屏答辩。
+- **多地块与温室** 工作台统一切换地块，按地块查看实时监测、告警统计、预测历史和导出记录。地块可绑定 ESP32 或独立程序发布的虚拟设备。
+- **两种预测数据来源** 支持手动录入和读取指定 MQTT 设备的最新有效采样。作物推荐与产量预测各有表单和结果区。历史记录保存推理输入、建议和模型指标。
 - **两类机器学习** 随机森林使用 Kaggle 七项特征推荐 22 种作物。XGBoost 对六种受支持作物估算公顷产量，使用数值标准化、作物独热编码和五折交叉验证报告 R²、RMSE。
 - **全周期种植方案** 为首选作物匹配本地知识库，结合本次田间参数给出播栽窗口、分阶段肥水管理、病虫害预防和采收建议。知识库覆盖 26 种作物，支持历史回看和 TXT 下载。
 - **农业知识库** 按作物和农技主题查找资料。条目汇编自官方农技指导，列出适用条件、发布机构、发布日期和原文链接。
-- **AI 农业问答助手** 在同一个窗口提供两种本地方式：Qwen 本地模型回答，或仅检索本地农业知识库。支持地块资料、叶片本地识别、连续追问和账户内图文历史，全程不调用外部模型 API。 [本地农业问答指南](docs/agricultural-assistant.md)
+- **AI 农业问答助手** 自动结合本地中文小模型、农业知识库和地块资料回答，列出参考来源。支持叶片本地识别、连续追问和账户内图文历史，全程不调用外部模型 API。 [本地农业问答指南](docs/agricultural-assistant.md)
 - **账户与记录** 邮箱注册登录、密码 Argon2 哈希、HttpOnly 会话、个人昵称编辑、访客记录和登录迁移访客记录。
-- **硬件通信** ESP32 Arduino + DHT22 + 模拟 pH + Modbus RTU 氮磷钾探头 + EMQX/MQTT QoS 1 + InfluxDB 2.x。
+- **设备通信** ESP32 或独立 MQTT 模拟器 + EMQX/MQTT QoS 1 + InfluxDB 2.x。
 - **预置模型** 推荐模型已用 2,200 条公开样本训练并随项目提供。随项目提供的产量模型使用 4,320 条合成样本，仅供演示；训练脚本支持导入匹配的田间实测 CSV。
 
 ## 界面截图和结构
@@ -34,8 +34,8 @@
 
 ### 多地块与温室管理
 
-1. 在工作台顶部打开「地块管理」，新建或编辑露天地块和温室。访客可管理本会话的模拟地块，登录或注册时会把访客地块和预测一并迁入当前账户。
-2. 选择「纯软件模拟」即可直接使用。登录后可选择「硬件实时」，从 `AGRI_DEVICES` 配置的设备中绑定一台。每台设备只能同时绑定一个地块。硬件离线、读数过期或未配置采集服务时，大屏会自动使用当前地块的模拟数据。
+1. 在工作台顶部打开「地块管理」，新建或编辑露天地块和温室。访客可管理本会话的预测记录，登录或注册时会把访客地块和预测一并迁入当前账户。
+2. 登录后可将 `AGRI_DEVICES` 中的 ESP32 或 `AGRI_SIMULATOR_DEVICES` 中的虚拟设备绑定到地块。每台设备只能同时绑定一个地块。设备离线或读数过期时，大屏显示等待上报状态。
 3. 从「当前地块」切换到目标地块。大屏刷新实时趋势、设备状态与告警。预测归档到所选地块，侧栏「预测记录」跟随地块，「用户中心」可切换到「全部地块」或按单个地块筛选。
 4. 删除会释放绑定设备，并保留预测、采样和告警。删除的地块可在用户中心用于筛选历史预测，也可通过该地块 ID 查询历史时序和告警。
 
@@ -43,20 +43,19 @@
 
 ### 大屏答辩操作
 
-1. 进入「监测总览」，选择「硬件实时模式」或「模拟演示模式」。设备未配置、掉线或采样过期时，硬件模式显示「模拟兜底」并继续监测，设备重新有效上报后自动切回硬件数据。
-2. 在「模拟演示模式」中，示范田每 5 秒更新指标、趋势、雷达图和最近采样。点「模拟高温」可立即推送高温采样，默认阈值下温度卡片会高亮并显示异常告警。点「恢复常温」可演示告警消除。
-3. 切换 1、6、24 小时观察温度、湿度和 pH 趋势。氮磷钾雷达图采用统一的 mg/kg 量程。点击「全屏大屏」隐藏导航，便于投屏。
+1. 进入「监测总览」，选择一个已绑定地块或未分组设备。虚拟设备会在设备名称旁明确标注，数据通过 MQTT 接入并和 ESP32 使用同一监测链路。
+2. 切换 1、6、24 小时观察温度、湿度和 pH 趋势。氮磷钾雷达图采用统一的 mg/kg 量程。点击「全屏大屏」隐藏导航，便于投屏。
 
 ### 预测页面操作
 
 1. 在「智能预测」页选择「作物推荐」或「产量预测」。手动模式可填写当前表单的全部参数。
-2. 切换到已绑定硬件的地块并点击「读取最新硬件数据」。采样值带入后显示设备编号和采样时间。设备未上传生育期累计降雨量时手动补填。估产还需选择作物并填写农药有效成分用量，未用药填 `0`。
-3. 演示时可点击「载入模拟数据」填入示范田读数。「改为手动录入」保留表单值并允许继续编辑。
+2. 切换到已绑定设备的地块并点击「读取最新设备数据」。采样值带入后显示设备编号和采样时间。设备未上传生育期累计降雨量时手动补填。估产还需选择作物并填写农药有效成分用量，未用药填 `0`。
+3. 点击「改为手动录入」保留表单值并允许继续编辑。
 4. 点击「推荐作物」或「预测产量」。结果区显示模型输出、种植优化建议和对应参数雷达图。雷达图各轴独立缩放，标签保留实测或录入数值及单位。
 
 ### 查看和导出全周期种植方案
 
-在「智能预测 → 作物推荐」载入模拟数据、读取硬件采样或手动填写七项参数，再点击「推荐作物」。点击结果区的「查看种植方案」按钮跳到方案，切换阶段查看施肥次数、单次纯 N/P₂O₅/K₂O 参考用量、灌溉巡查与补灌条件、病虫害高发阶段和预防措施。展开「本次参数与管理调整」可查看本次输入如何影响建议。「导出方案 TXT」包含所有阶段、输入快照和参考资料。也可在新生成的推荐记录详情中再次导出。
+在「智能预测 → 作物推荐」读取设备采样或手动填写七项参数，再点击「推荐作物」。点击结果区的「查看种植方案」按钮跳到方案，切换阶段查看施肥次数、单次纯 N/P₂O₅/K₂O 参考用量、灌溉巡查与补灌条件、病虫害高发阶段和预防措施。展开「本次参数与管理调整」可查看本次输入如何影响建议。「导出方案 TXT」包含所有阶段、输入快照和参考资料。也可在新生成的推荐记录详情中再次导出。
 
 种植方案模板随 FastAPI 部署，生成方案无需联网、硬件或外部模型服务。播种与定植月份、肥料量和巡查频次均对应模板所列栽培情景。多年生作物以定植窗口和所列树龄的生产周期为基准。下田执行时按当地农时、测土结果和根区实测墒情核定操作。
 
@@ -68,7 +67,9 @@
 
 ### 农业助手答辩操作
 
-登录后打开侧栏「AI 农业问答」，带入当前采样或在「地块设置」选用手动参数。回答方式可在同一个窗口中选择「Qwen 本地模型」或「本地知识检索」：前者由本机 Qwen3.5 INT4 生成回答，后者只用中文向量与 BM25 展示命中的农业资料。点「试用番茄叶片样例」并发送，可查看本机叶片分类结果，再追问「如何预防复发？」。右侧「历史对话」可按北京时间筛选、回看照片与识别卡片。
+登录后打开侧栏「AI 农业问答」，带入当前采样或在「地块设置」选用手动参数，直接提问。助手自动检索本机农业知识库，由本地小模型组织回答。单独查阅条目请打开侧栏「农业知识库」。
+
+点「试用番茄叶片样例」并发送，叶片模型就绪时可查看 Top-3 和 Grad-CAM 关注区域，再追问「如何预防复发？」。若缺少叶片权重，内置样例按原始标注查资料，用户上传的照片仅存档，助手会提示补充文字描述。右侧「历史对话」可按北京时间筛选并回看照片、识别结果和资料来源。
 
 ### 查看和导出预测记录
 
@@ -82,7 +83,7 @@
 
 - Python 3.11 或更高版本。本机已验证 Python 3.14。
 - Node.js 20.19–20.x 或 22.12 及以上版本。
-- 演示模式使用本地 SQLite 和预置模型。
+- 本地开发使用 SQLite 和预置模型。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-platform.ps1
@@ -93,7 +94,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-platform
 
 桌面上有「关闭禾见智慧农业预测平台」快捷方式，可一键关闭项目启动的本地网页服务。也可运行 `scripts\stop-platform.ps1`。脚本只关闭由本项目虚拟环境启动的平台进程。
 
-初次打开时默认选择「硬件实时模式」。零配置启动会显示模拟兜底数据，可点击「模拟演示模式」固定使用示范田数据。FastAPI OpenAPI 文档位于 `/docs`。
+前端只显示设备经 MQTT 上报的读数。零配置启动时监测页会显示等待设备上报状态，不会填入生成的传感器读数。需要演示设备数据时，可按下方说明运行独立 MQTT 模拟器。FastAPI OpenAPI 文档位于 `/docs`。
 
 ### 手机浏览器访问
 
@@ -129,12 +130,12 @@ Vite 会转发 `/api` 的 HTTP 请求和 WebSocket 连接，后端默认地址�
 ```mermaid
 flowchart LR
   A[DHT22 空气温湿度] --> ESP32
-  B[模拟 pH 与 RS485 NPK] --> ESP32
+  B[pH 调理模块与 RS485 NPK] --> ESP32
   ESP32 -->|Wi-Fi / MQTT QoS 1| C[EMQX]
+  S[独立 MQTT 虚拟设备程序] -->|专属设备主题 / QoS 1| C
   C -->|设备专属遥测主题| D[FastAPI 校验和订阅]
   D -->|通过校验| E[InfluxDB 2.x 时序数据]
   E -->|已写入的采样| F[采样快照与阈值告警]
-  S[五秒时间片模拟采样] -->|硬件不可用时| F
   F -->|WebSocket 或 HTTP| G[Vue 3 大屏与预测]
   G --> H[随机森林作物推荐]
   G --> I[XGBoost 亩产换算]
@@ -162,19 +163,19 @@ flowchart LR
 
 订阅主题为 `hejian/devices/{设备编号}/telemetry`。接收端将带时区的时间戳统一转换为 UTC，校验设备白名单、主题与设备编号的一致性和全部六项数值。可接受的采样范围为温度 −40–85 ℃、相对湿度 0–100 %RH、pH 0–14、NPK 0–1999 mg/kg。带雨量计的设备可在 `values` 中增加非负数值 `rainfall`（mm）。超前超过 30 秒或延迟超过七天的消息会被丢弃。七天内的合法历史样本可入库，实时硬件展示默认要求采样距当前时间不超过 90 秒。
 
-### 实时推送、告警与模拟兜底
+### 实时推送与告警
 
-`/api/monitor/stream?mode=auto&device=esp32-01&hours=6` 建立 WebSocket 后立即发送监测快照。每次选中的设备有新的有效采样写入时，服务推送最新指标、最近五条记录、聚合趋势和当前告警。`hours` 支持 `1`、`6` 和 `24`。大屏在 WebSocket 中断时临时轮询 HTTP 接口并重连。
+`/api/monitor/stream?mode=hardware&device=esp32-01&hours=6` 建立 WebSocket 后立即发送监测快照。每次选中的设备有新的有效采样写入时，服务推送最新指标、最近五条记录、聚合趋势和当前告警。`hours` 支持 `1`、`6` 和 `24`。大屏在 WebSocket 中断时临时轮询 HTTP 接口并重连，设备离线时显示等待上报状态。
 
 | `mode` | 行为 |
 | --- | --- |
-| `auto` | 默认模式。使用服务启动后已确认写入的有效最新硬件采样。未配置硬件、MQTT 断线或选中设备采样超时后，自动显示带 `simulated` 标识的示范田数据，硬件恢复后自动切回。 |
-| `simulated` | 固定显示示范田数据。模拟采样每五秒更新。可加 `scenario=heat` 或 `scenario=normal`，分别演示高温和恢复常温。省略时使用周期性高温场景。 |
-| `hardware` | 查询指定设备及其 InfluxDB 历史，用于硬件检查和硬件预测预览。 |
+| `hardware` | 查询指定设备及其 InfluxDB 历史。禾见前端使用此模式，设备离线时保留空状态。 |
+| `auto` | 兼容旧 API 调用。硬件采样不可用时可能返回服务端生成的历史演示数据。 |
+| `simulated` | 兼容旧 API 调用，返回服务端生成的数据。禾见前端不使用此模式。 |
 
 快照中 `mode` 表示当前实际来源，`fallback_reason` 标记自动切换的原因。`alerts` 随采样推送，每条包含指标键 `metric`、超限方向 `direction`（`high` 或 `low`）、实测值 `value` 和触发阈值 `limit`。指标回到阈值区间后，下一条采样会清除该指标的告警。
 
-快照中的 `devices` 列出设备编号 `device_id`、在线状态 `online` 和最近采样时间 `last_sampled_at`。硬件在线按 MQTT 订阅状态和有效采样时间判定，每五秒刷新其余已登记设备的状态。自动兜底时仍显示实际硬件统计，固定模拟模式显示一个虚拟示范田设备。手动高温场景作用于本次演示连接的最新和最近采样。
+快照中的 `devices` 列出设备编号 `device_id`、在线状态 `online` 和最近采样时间 `last_sampled_at`。设备在线按 MQTT 订阅状态和有效采样时间判定。独立程序发布的数据使用单独登记的虚拟设备 ID，前端会把这类读数标为虚拟设备采集。
 
 演示阈值为温度 10–35 ℃、湿度 40–90 %RH、pH 5.5–7.5、氮 40–160 mg/kg、磷 15–90 mg/kg、钾 70–260 mg/kg。可在 `.env.local` 用 JSON 覆盖指定指标，例如 `AGRI_ALERT_THRESHOLDS='{"temperature":[12,33],"ph":[5.8,7.2]}'`。阈值和采样量程分别用于现场告警和数据校验，超出告警阈值但仍在采样量程内的硬件读数会正常入库。
 
@@ -215,7 +216,7 @@ if (-not (Test-Path firmware\include\secrets.h)) {
 
 ## 完整部署
 
-准备 Python 3.12、Node.js 20.19+、Docker Engine，以及可供 ESP32 和后端访问的 TLS 域名。Compose 锁定 EMQX Enterprise 6.3.3，于 2026 年 11 月 11 日发布。EMQX 5.9 起采用 BSL 1.1 许可，获得附加授权的学术机构及非营利组织可在许可允许的非商业用途范围内使用。参赛机构的具体许可条件请查阅 [EMQX Enterprise 6.3.3 发布说明](https://docs.emqx.com/en/emqx/latest/release-notes/changes-ee-v6.html)、[EMQX 许可 FAQ](https://www.emqx.com/zh/content/license-faq) 和 [Docker 安装指南](https://docs.emqx.com/en/emqx/latest/get-started/deploy/install-docker.html)。模拟模式不需要安装 EMQX。
+准备 Python 3.12、Node.js 20.19+、Docker Engine，以及可供 ESP32 和后端访问的 TLS 域名。Compose 锁定 EMQX Enterprise 6.3.3，于 2026 年 11 月 11 日发布。EMQX 5.9 起采用 BSL 1.1 许可，获得附加授权的学术机构及非营利组织可在许可允许的非商业用途范围内使用。参赛机构的具体许可条件请查阅 [EMQX Enterprise 6.3.3 发布说明](https://docs.emqx.com/en/emqx/latest/release-notes/changes-ee-v6.html)、[EMQX 许可 FAQ](https://www.emqx.com/zh/content/license-faq) 和 [Docker 安装指南](https://docs.emqx.com/en/emqx/latest/get-started/deploy/install-docker.html)。独立虚拟设备程序经 MQTT 接入，需要 EMQX 或兼容的 MQTT Broker。
 
 ```powershell
 Copy-Item .env.example .env.local
@@ -243,6 +244,23 @@ Dashboard 初始用户名为 `admin`，初始密码采用 `AGRI_EMQX_DASHBOARD_P
 .\.venv\Scripts\python.exe backend\scripts\integration_smoke.py
 ```
 
+### 独立 MQTT 虚拟设备程序
+
+`.env.example` 默认登记了 `sim-esp32-01`。`AGRI_SIMULATOR_DEVICES` 中的设备会加入平台设备清单和 EMQX 发布 ACL。复制 `.env.example` 为 `.env.local` 后，设置可连接的 MQTT 地址、设备凭据和 TLS 证书，再运行 `scripts/setup_emqx.py` 生成账户与 ACL。
+
+```powershell
+# 持续发布周期读数，每 5 秒一条
+.\.venv\Scripts\python.exe scripts\simulate_mqtt.py
+
+# 持续发布高温读数以观察告警
+.\.venv\Scripts\python.exe scripts\simulate_mqtt.py --scenario heat
+
+# 发布 12 条常温读数后退出
+.\.venv\Scripts\python.exe scripts\simulate_mqtt.py --scenario normal --count 12 --interval 2
+```
+
+程序只允许使用 `AGRI_SIMULATOR_DEVICES` 中登记的 ID，并将符合传感器消息格式的读数以 QoS 1 发布到 `hejian/devices/{device_id}/telemetry`。启动禾见平台后，在监测页选择该虚拟设备，或登录后把它绑定到地块。页面会标注「虚拟设备采集」，数值经 MQTT、后端校验和 InfluxDB 流入平台。按 `Ctrl+C` 可停止持续发布。
+
 ### 硬件 MQTT 配置
 
 | 配置项 | 示例 | 用途 |
@@ -256,11 +274,12 @@ Dashboard 初始用户名为 `admin`，初始密码采用 `AGRI_EMQX_DASHBOARD_P
 | `AGRI_MQTT_DEVICE_PASSWORD` | `使用另一个随机密钥` | ESP32 MQTT 密码。 |
 | `AGRI_MQTT_CA_FILE` | `deploy/emqx/certs/ca.crt` | 服务端的可信根 CA。 |
 | `AGRI_DEVICES` | `esp32-01,esp32-02` | 设备白名单。 |
+| `AGRI_SIMULATOR_DEVICES` | `sim-esp32-01` | 单独显示的虚拟设备白名单，也由 MQTT 模拟器使用。 |
 | `AGRI_STALE_SECONDS` | `90` | 最新硬件读数保持有效的秒数。 |
 | `AGRI_INFLUX_URL` | `http://127.0.0.1:8086` | 后端可达的 InfluxDB HTTP 接口。 |
 | `AGRI_INFLUX_TOKEN` | `替换为唯一访问令牌` | 后端专用写入和读取令牌。 |
 
-将服务配置写入 `.env.local`，并在 [EMQX TLS 证书目录](deploy/emqx/certs/.gitkeep) 安装相应域名的有效证书。ESP32 TLS 根证书配置在 `firmware/include/secrets.h`。后端 MQTT 用户只允许订阅设备遥测主题，每台设备只能发布白名单中对应的主题。设备、后端和 Dashboard 分别使用独立用户密码。InfluxDB 令牌只配置在后端服务器。
+将服务配置写入 `.env.local`，并在 [EMQX TLS 证书目录](deploy/emqx/certs/.gitkeep) 安装相应域名的有效证书。ESP32 TLS 根证书配置在 `firmware/include/secrets.h`。后端 MQTT 用户只允许订阅设备遥测主题，每台设备只能发布白名单中对应的主题。设备和独立模拟器共用受限的发布账户，后端和 Dashboard 使用各自账户。InfluxDB 令牌只配置在后端服务器。
 
 ## 训练数据与模型
 
@@ -321,7 +340,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 | `GET` | `/api/health` | 服务和 MQTT 连接状态。 |
 | `GET` | `/api/knowledge` | 浏览农业知识库，传入 `q` 可搜索条目及其官方来源。 |
 | `POST` | `/api/v2/rag/search` | 本地中文向量与 BM25 检索，RRF 融合后返回条目、分数和召回来源。 |
-| `POST` | `/api/v2/rag/answer` | 由本机 OpenVINO Qwen 结合检索条目生成回答；此兼容 API 在模型不可用时回退到本地检索模板。 |
+| `POST` | `/api/v2/rag/answer` | 由本机 OpenVINO Qwen 结合检索条目生成回答，模型不可用时返回检索摘要和来源。 |
 | `GET` | `/api/model` | 推荐与产量模型分别返回的数据来源、版本和评估结果。 |
 | `POST` | `/api/v2/explain` | 对现有 XGBoost 产量预测返回 SHAP 基线值、预测值和贡献最大的八项。 |
 | `POST` | `/api/v2/optimize` | 在请求提供的参数范围内运行有界产量搜索；缺参返回 `422`，运行超过 10 秒返回 `504`。 |
@@ -342,9 +361,9 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 | `DELETE` | `/api/predictions/{prediction_id}` | 删除当前会话拥有的预测记录。 |
 | `GET` | `/api/telemetry` | 按地块、模式和时段查询传感器采样。 |
 | `GET` | `/api/alerts` | 按地块、模式和时段查询告警记录。 |
-| `GET` | `/api/simulation?count=12` | 生成最近 12 个五秒时间片的模拟采样，支持 1–1000 条。 |
-| `GET` | `/api/monitor?mode=auto&hours=6` | 获取大屏实时快照和聚合趋势。 |
-| WebSocket | `/api/monitor/stream?mode=auto&hours=6` | 推送监测快照，包含实际模式、采样和当前告警。 |
+| `GET` | `/api/simulation?count=12` | 旧版兼容接口，前端不调用。新演示数据通过独立 MQTT 程序发布。 |
+| `GET` | `/api/monitor?mode=hardware&hours=6` | 获取设备实时快照和聚合趋势。 |
+| WebSocket | `/api/monitor/stream?mode=hardware&hours=6` | 推送设备快照、采样和当前告警。 |
 
 `POST /api/v2/explain` 接收 `{"features": {...}}`，字段须完整符合产量模型现有输入 schema。SHAP 按 `FEATURE_ORDER` 和已加载 XGBoost Pipeline 计算。`POST /api/v2/optimize` 接收 `features`、`controllable` 和由调用方提供的 `bounds`，例如 `{"features":{"crop":"rice","nitrogen":90,"phosphorus":45,"potassium":150,"temperature":27,"humidity":80,"rainfall":1050,"pesticide_kg_ha":0.25},"controllable":["nitrogen","potassium"],"bounds":{"nitrogen":[60,120],"potassium":[100,200]}}`。气温、湿度、降雨等非优化字段保持请求中的值。搜索区间会限制在该作物训练样本第 10 至第 90 百分位内；当前养分值超出该范围时拒绝给出处方，避免在训练数据支持不足时外推。模型增量是预测关联，不构成田间增产保证；合成数据模型只用于演示。离线交叉验证可运行 `python scripts/evaluate_models.py`；分类与产量回归指标分开展示，结果 JSON、分类混淆矩阵和特征重要性图写入 `scripts/artifacts/`。产量回归指标明确标注为合成样本结果。
 
@@ -354,7 +373,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 
 `POST /api/v2/rag/search` 接收 `{"query":"叶子发黄起黑斑","top_k":5}`。返回数组中的每项为 `id/title/content/score/source`，`source` 是 `vector`、`bm25` 或 `both`。向量和 BM25 分别最多召回 20 条，融合使用从 1 开始的排名及 `RRF k=60`；没有词项证据的 BM25 零分项不参与投票。没有 BM25 命中且向量最高余弦相似度低于 0.35 时返回空数组。`GET /api/knowledge?q=...` 使用相同检索，保留原 `code/message/data.items` 和官方来源字段；空查询仍列出全部条目。首次部署尚未构建索引时，旧接口暂用原检索，v2 搜索返回说明构建步骤的 `503`。
 
-`POST /api/v2/rag/answer` 接收 `{"query":"叶子发黄起黑斑"}`，由本机 OpenVINO GenAI 在 CPU 加载 Qwen3.5 0.8B INT4，并根据混合检索资料组织回答。主聊天的 `POST /api/assistant/turns` 则通过 `answer_mode` 分流：`auto` 只调用 Qwen，`offline` 只调用向量与 BM25 检索，两种方式在同一个聊天窗口选择。当前 Intel AI Boost NPU 编译器不支持此导出图的 4 位动态反量化；项目默认固定使用 CPU。首次准备时安装依赖、构建知识索引并下载模型：
+`POST /api/v2/rag/answer` 接收 `{"query":"叶子发黄起黑斑"}`。本机 OpenVINO GenAI 加载 Qwen3.5 0.8B INT4，默认优先尝试 GPU，再回退到 CPU。小模型从最多三条本地资料中选取要点，服务核对原文后返回短答和对应来源。首次使用前运行以下命令安装依赖、构建知识索引并下载模型。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
@@ -362,13 +381,13 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 .\.venv\Scripts\python.exe scripts\download_local_llm.py
 ```
 
-模型与索引只在准备阶段下载或构建。两种聊天方式都在本机运行，不请求外部模型 API。知识条目更新后重建索引，即可用于「本地知识检索」模式；Qwen 直接回答模式不依赖知识索引。`GET /api/assistant/status` 展示 Qwen 模型状态、目标设备和完成首次推理后的实际设备；`LOCAL_LLM_DEVICE` 当前固定为 `CPU`。
+模型与索引只在准备阶段下载或构建。运行时使用本地向量、BM25 和模型文件，不请求外部模型 API。知识库作为实时可检索资料使用，更新条目后重建索引即可，无需重新训练模型权重。`LOCAL_LLM_DEVICE` 默认为 `GPU`，也支持 `NPU`、`CPU`、`AUTO`。GPU 模式失败后回退 CPU；NPU 模式依次尝试 NPU、GPU、CPU；AUTO 依次尝试 GPU、NPU、CPU。`GET /api/assistant/status` 分开展示请求设备和首次推理后的实际设备。
 
 验证命令为 `pytest tests/test_rag.py -v`。测试覆盖本地知识召回、模型缺失回退、旧知识接口兼容以及助手问答不访问外部网络。
 
 ### 地块接口
 
-新建和编辑地块共用以下请求体。`kind` 支持 `field` 和 `greenhouse`，`mode` 支持 `simulated` 和 `hardware`。模拟地块省略 `device_id` 或传 `null`。硬件地块须有有效设备 ID，设备已绑定时返回 HTTP `409`。
+新建和编辑地块共用以下请求体。`kind` 支持 `field` 和 `greenhouse`。新地块须绑定 `AGRI_DEVICES` 或 `AGRI_SIMULATOR_DEVICES` 中登记的设备，设备已绑定时返回 HTTP `409`。旧版无绑定地块仍可用于查看此前保存的记录。
 
 ```json
 {
@@ -379,7 +398,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 }
 ```
 
-调用监测 HTTP、监测 WebSocket、历史采样、告警、模拟或助手地块接口时，可在查询参数中传入地块 `plot_id`。创建预测时在请求体传 `plot_id`。浏览器通过同源会话 Cookie 验证地块归属。
+调用监测 HTTP、监测 WebSocket、历史采样、告警或助手地块接口时，可在查询参数中传入地块 `plot_id`。创建预测时在请求体传 `plot_id`。浏览器通过同源会话 Cookie 验证地块归属。
 
 ### 预测与记录
 
@@ -414,15 +433,15 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 }
 ```
 
-模拟估产可提交 `{"source":"simulated","crop":"rice"}`，服务端会补全演示参数。模拟请求可附带 `/api/simulation` 返回的 `sampled_at`，以复现同一时间片的读数。产量响应包括 `yield_crop`、`yield_kg_ha`、`yield_r2_cv`、`yield_rmse_cv_kg_ha` 和 `optimization_advice`。页面同时显示 kg/ha 和 kg/亩。
+产量响应包括 `yield_crop`、`yield_kg_ha`、`yield_r2_cv`、`yield_rmse_cv_kg_ha` 和 `optimization_advice`。页面同时显示 kg/ha 和 kg/亩。旧版预测记录中的服务端合成来源继续保留原标识，便于区分历史数据。
 
 独立作物推荐和联合预测均在 `data.planting_plan` 返回首选作物的方案。`window` 给出作业方式和时间窗，`stages` 按生长阶段排序，`field_notes` 记录输入对应的管理提醒，`references` 和 `knowledge_version` 用于追溯知识库。施肥用量 `per_application` 依次为 N、P₂O₅、K₂O，单位由 `fertilizer_unit` 指定。旧记录和独立估产的 `planting_plan` 为 `null`，请求其方案文件会返回 `404`。
 
-每次预测成功后自动追加一条历史记录。业务库单独保存 `source`，取值为 `manual`（手动录入）、`hardware`（硬件采集）或 `simulated`（模拟采样）。`kind` 可取 `combined`、`recommendation` 或 `yield`，分别对应联合预测、独立作物推荐和独立产量预测。`start`、`end` 为带时区的 ISO 8601 预测时间，区间包含起点并排除终点。列表、详情、删除和导出均按当前账号或访客会话确定归属。单条记录不存在或属于其他会话时返回 `404`。Cookie 采用 HttpOnly 和 SameSite=Lax。
+每次预测成功后自动追加一条历史记录。业务库单独保存 `source`。新记录使用 `manual`（手动录入）或 `hardware`（设备采集）。旧数据的 `simulated` 来源保留为历史演示数据。`kind` 可取 `combined`、`recommendation` 或 `yield`，分别对应联合预测、独立作物推荐和独立产量预测。`start`、`end` 为带时区的 ISO 8601 预测时间，区间包含起点并排除终点。列表、详情、删除和导出均按当前账号或访客会话确定归属。单条记录不存在或属于其他会话时返回 `404`。Cookie 采用 HttpOnly 和 SameSite=Lax。
 
-### 时序、告警与模拟数据
+### 时序与告警接口
 
-`/api/telemetry` 和 `/api/alerts` 使用相同的查询参数。`mode=hardware` 读取归属于该地块的 InfluxDB 历史，设备离线时仍可查到已有记录。`mode=simulated` 生成该地块的模拟数据。默认 `mode=auto` 使用当前有效硬件采样，硬件不可用时返回模拟数据及 `fallback_reason`。`/api/plots/{plot_id}/stats` 接受相同的 `mode`、`start` 和 `end`。
+`/api/telemetry` 和 `/api/alerts` 使用相同的查询参数。`mode=hardware` 读取归属于该地块的 InfluxDB 历史，设备离线时仍可查到已有记录。禾见前端请求此模式。旧版 API 的 `mode=auto` 和 `mode=simulated` 兼容行为仍可供旧集成使用。`/api/plots/{plot_id}/stats` 接受相同的 `mode`、`start` 和 `end`。
 
 | 参数 | 默认值与含义 |
 | --- | --- |
@@ -431,7 +450,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 | `start`、`end` | 带时区的 ISO 8601 时间。默认截至当前的最近 1 小时，查询区间包含起点、排除终点，跨度最多 24 小时。 |
 | `limit` | 默认 120 条，可取 1–1000 条。结果按采样时间从新到旧排列。 |
 
-响应的 `data` 包含实际 `source`、`plot_id`、`device_id`、`fallback_reason` 和 `items`。硬件告警按触发的采样分组，每项保存时间、指标、方向、实测值和入库时的阈值。按地块查询硬件历史时，结果可以覆盖地块先后绑定的多台设备，此时 `device_id` 为空。模拟采样和告警以地块 ID 和五秒时间片即时生成。
+响应的 `data` 包含实际 `source`、`plot_id`、`device_id`、`fallback_reason` 和 `items`。硬件告警按触发的采样分组，每项保存时间、指标、方向、实测值和入库时的阈值。按地块查询硬件历史时，结果可以覆盖地块先后绑定的多台设备，此时 `device_id` 为空。
 
 ## 目录结构
 
@@ -449,12 +468,13 @@ backend/app/agricultural_knowledge.json  农技条目与官方来源
 backend/scripts/train_crop_recommendation.py  Kaggle 随机森林训练、评估与导出
 backend/scripts/train_crop_yield.py            XGBoost 训练、评估与导出
 backend/models/                   随机森林、XGBoost 演示模型和训练报告
-backend/app/telemetry.py           MQTT 清洗入库、阈值判断、实时流和模拟采样
+backend/app/telemetry.py           MQTT 清洗入库、阈值判断和实时流
 backend/app/api.py                 统一 JSON 响应和错误处理
 backend/app/main.py                FastAPI 应用、WebSocket 和账户 API
 backend/app/prediction_routes.py   独立和联合预测、历史记录列表、详情和删除
 backend/app/plot_routes.py         地块管理、设备绑定与地块统计
-backend/app/telemetry_routes.py    时序、告警记录和模拟数据 API
+backend/app/telemetry_routes.py    时序、告警记录及旧版兼容 API
+scripts/simulate_mqtt.py           独立 MQTT 虚拟设备数据发布程序
 frontend/src/pages/                监测、预测、记录、用户中心
 frontend/src/components/           ECharts 时序图与预测结果
 firmware/src/main.cpp              ESP32 采样、Modbus、MQTT 上报
@@ -476,11 +496,11 @@ npm.cmd run build --prefix frontend
 
 ## 隐私和数据边界
 
-大屏模拟采样和默认估产训练使用合成数据。随机森林准确率来自公开作物推荐样本的分层留出测试。部署到不同地块、季节和作物品种时，应使用当地独立样本另行评估。
+MQTT 模拟器产生的读数用于联调和演示，应与 ESP32 实测数据区分。随项目提供的产量模型使用合成训练数据。随机森林准确率来自公开作物推荐样本的分层留出测试。部署到不同地块、季节和作物品种时，应使用当地独立样本另行评估。
 
 默认 MySQL URL 为空时创建 SQLite。本地数据目录 `backend/.data` 进入 Git 忽略名单。账号密码仅存 Argon2 哈希。访客记录绑定服务端随机 Cookie 摘要，用户登录后该访客会话内已有记录一并迁移至当前账号。
 
 ## 设计参考
 
-产品视觉采用田间监测台和农业工作区的表达方式，深绿侧栏、植物配色和琥珀色数据强调构成整套界面。桌面使用侧边导航，移动端改用底部导航。监测与预测页面会分别显示模拟数据和实际硬件状态。
+产品视觉采用田间监测台和农业工作区的表达方式，深绿侧栏、植物配色和琥珀色数据强调构成整套界面。桌面使用侧边导航，移动端改用底部导航。设备来源标签会区分 ESP32 与虚拟设备数据。
 

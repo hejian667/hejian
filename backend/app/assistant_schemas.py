@@ -82,7 +82,7 @@ class TurnInput(BaseModel):
     sample_image: bool = False
     answer_mode: AnswerMode = Field(
         default="auto",
-        description="auto 使用 Qwen 本地模型直接回答；offline 只检索本地知识库。",
+        description="auto 用本地资料和 Qwen 回答，offline 只检索本地知识库。",
     )
     field_context: Annotated[ManualFieldInput | SampleFieldInput, Field(discriminator="source")] | None = None
 
@@ -95,6 +95,12 @@ class TurnInput(BaseModel):
         return self
 
 
+class LeafCandidate(BaseModel):
+    label: ShortText
+    name: ShortText
+    prob: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
 class Diagnosis(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -102,6 +108,8 @@ class Diagnosis(BaseModel):
     severity: Literal["轻度", "中度", "重度", "无法判断"]
     confidence: Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)] | None
     evidence: FindingText
+    top3: list[LeafCandidate] = Field(default_factory=list, max_length=3)
+    heatmap_base64: str | None = Field(default=None, max_length=262144)
     agricultural_control: list[FindingText] = Field(min_length=1, max_length=6)
     chemical_control: list[FindingText] = Field(min_length=1, max_length=6)
     precautions: list[FindingText] = Field(min_length=1, max_length=6)
@@ -177,6 +185,7 @@ class AssistantStatus(BaseModel):
     mode: ReplyMode
     model: str | None
     model_ready: bool = False
+    leaf_model_ready: bool = False
     loaded: bool = False
     requested_device: str | None = None
     active_device: str | None = None

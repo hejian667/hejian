@@ -18,7 +18,7 @@ HEADER_NAME_PATTERN = r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 AssistantProtocol = Literal["openai_chat", "openai_responses", "anthropic", "gemini", "gemini_interactions", "ollama"]
 AssistantAuth = Literal["auto", "bearer", "header", "none"]
 AssistantSystemRole = Literal["system", "developer"]
-LocalLLMDevice = Literal["NPU", "CPU", "AUTO"]
+LocalLLMDevice = Literal["NPU", "GPU", "CPU", "AUTO"]
 ASSISTANT_TRANSPORT_HEADERS = {"host", "content-length", "transfer-encoding", "cookie", "proxy-authorization"}
 ASSISTANT_CREDENTIAL_PARAMS = {"key", "apikey", "accesstoken", "token", "authorization"}
 ASSISTANT_BODY_FIELDS = {
@@ -156,7 +156,7 @@ class Settings(BaseSettings, AssistantModelSettings):
         default=ROOT / "models" / "qwen3.5-0.8b-int4-ov",
         validation_alias="LOCAL_LLM_MODEL_PATH",
     )
-    local_llm_device: LocalLLMDevice = Field(default="CPU", validation_alias="LOCAL_LLM_DEVICE")
+    local_llm_device: LocalLLMDevice = Field(default="GPU", validation_alias="LOCAL_LLM_DEVICE")
     cookie_secure: bool = False
     session_days: int = Field(default=7, ge=1, le=30)
     assistant_connection_key: SecretStr = SecretStr("")
@@ -176,6 +176,7 @@ class Settings(BaseSettings, AssistantModelSettings):
     influx_org: str = "hejian"
     influx_bucket: str = "telemetry"
     devices: str = "esp32-01"
+    simulator_devices: str = ""
     stale_seconds: int = Field(default=90, ge=15)
     alert_thresholds: AlertThresholds = Field(default_factory=AlertThresholds)
     @field_validator(
@@ -193,14 +194,24 @@ class Settings(BaseSettings, AssistantModelSettings):
 
     @property
     def device_ids(self) -> list[str]:
-        return list(dict.fromkeys(part.strip() for part in self.devices.split(",")))
+        return list(dict.fromkeys([
+            *(part.strip() for part in self.devices.split(",") if part.strip()),
+            *self.virtual_device_ids,
+        ]))
+
+    @property
+    def virtual_device_ids(self) -> list[str]:
+        return list(dict.fromkeys(part.strip() for part in self.simulator_devices.split(",") if part.strip()))
 
     @model_validator(mode="after")
     def validate_configuration(self):
         if self.model_csv is not None and not self.model_csv.is_file():
             raise ValueError("AGRI_MODEL_CSV 必须指向存在的 CSV 文件")
         if any(not re.fullmatch(DEVICE_PATTERN, device) for device in self.device_ids):
-            raise ValueError("AGRI_DEVICES 必须为逗号分隔的设备编号")
+            raise ValueError("AGRI_DEVICES 和 AGRI_SIMULATOR_DEVICES 必须为逗号分隔的设备编号")
+        physical_devices = {part.strip() for part in self.devices.split(",") if part.strip()}
+        if physical_devices & set(self.virtual_device_ids):
+            raise ValueError("物理设备和虚拟设备编号不能重复")
         if self.mqtt_host and not (self.influx_url and self.influx_token):
             raise ValueError("启用 MQTT 时必须配置 InfluxDB 地址与令牌")
         if self.mqtt_host and not (self.mqtt_username and self.mqtt_password):

@@ -25,7 +25,7 @@ from .schemas import ApiResponse, DeviceId, PlotId, PredictionId, PredictionResu
 from .sessions import current_session
 from .telemetry import simulated_sample, simulation_device_id, simulation_time
 from .telemetry_routes import hardware_reading, telemetry_target
-from app.services import local_assistant, local_llm_service, rag_service
+from app.services import disease_service, local_assistant, local_llm_service, rag_service
 
 HISTORY_TURNS = 6
 MAX_REQUEST_BYTES = MAX_ENCODED_PHOTO + 32768
@@ -72,24 +72,6 @@ def require_user(request: Request, db: DB) -> str:
 
 
 UserId = Annotated[str, Depends(require_user)]
-
-
-def _answer(
-    request: Request,
-    token: bytes | None,
-    exchange: AssistantExchange,
-    history: list[AssistantExchange],
-    answer_mode: str,
-):
-    """Run the selected local Qwen or retrieval-only answer path."""
-    del request, token
-    try:
-        return local_assistant.answer(exchange, history, answer_mode)
-    except (rag_service.IndexUnavailable, rag_service.LocalModelUnavailable) as error:
-        raise HTTPException(
-            503,
-            "所选本地问答服务未就绪，请检查 Qwen 模型或知识库索引。",
-        ) from error
 
 
 def _field_values(values: dict) -> FieldValues:
@@ -211,9 +193,10 @@ def assistant_status():
     model = local_llm_service.status()
     runtime_failed = bool(model["fallback_reason"]) and not bool(model["loaded"])
     return ApiResponse(data=AssistantStatus(
-        mode="local" if model["ready"] and not runtime_failed else "unavailable",
+        mode="local" if model["ready"] and not runtime_failed else "knowledge",
         model=model["model"] if model["ready"] else None,
         model_ready=bool(model["ready"]),
+        leaf_model_ready=disease_service.model_files_ready(),
         loaded=bool(model["loaded"]),
         requested_device=model["requested_device"],
         active_device=model["active_device"],
@@ -344,8 +327,10 @@ def create_turn(data: TurnInput, request: Request, db: DB, user_id: UserId):
     history = _history(db, conversation_id, exchange) if conversation else []
     # 释放数据库事务后运行本机检索和推理，不把对话内容发送到外部服务。
     db.rollback()
-    # auto uses Qwen alone; offline displays local hybrid retrieval results only.
-    reply = _answer(request, None, exchange, history, data.answer_mode)
+    try:
+        reply = local_assistant.answer(exchange, history, data.answer_mode)
+    except rag_service.IndexUnavailable as error:
+        raise HTTPException(503, "本地知识库索引未就绪，请先运行 scripts/build_index.py。") from error
 
     saved_at = now_utc()
     number = old_count + 1

@@ -8,7 +8,7 @@ import sampleUrl from '../assets/assistant-tomato-early-blight-preview.jpg'
 import AssistantFieldEditor from '../components/AssistantFieldEditor.vue'
 import DiagnosisCard from '../components/DiagnosisCard.vue'
 import KnowledgeSources from '../components/KnowledgeSources.vue'
-import { api, cropName, dateLabel, predictionMetrics, sourceNames, workspace } from '../data'
+import { api, cropName, dateLabel, predictionMetrics, sourceLabel, workspace } from '../data'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,15 +16,12 @@ const user = computed(() => workspace.profile?.user)
 const predictionId = computed(() => route.path === '/assistant' && typeof route.query.prediction === 'string'
   ? route.query.prediction : '')
 const status = shallowRef(null)
-const answerMode = ref(localStorage.getItem('hejian-assistant-answer-mode') === 'offline' ? 'offline' : 'auto')
 const assistantStatusLabel = computed(() => {
-  if (answerMode.value === 'offline') return '本地知识检索 · 向量 + BM25'
-  if (!status.value?.model_ready) return 'Qwen 本地模型未就绪'
+  if (status.value?.mode !== 'local') return 'Qwen 暂不可用 · 本地知识库回退'
   if (status.value.active_device) {
     return `Qwen 本地模型 · ${status.value.active_device}${status.value.fallback_reason ? '（设备回退）' : ''}`
   }
-  if (status.value.fallback_reason && !status.value.loaded) return 'Qwen 本地模型加载失败'
-  return `Qwen 本地模型待首次推理 · ${status.value.requested_device || 'CPU'}`
+  return `Qwen 本地模型待首次推理 · ${status.value.requested_device || 'GPU'}`
 })
 const assistantStatusTitle = computed(() => status.value?.fallback_reason || status.value?.model || '')
 const replyLabels = { local: 'Qwen 本地回答', demo: '历史演示回复', cloud: '历史云端回复', knowledge: '本地知识检索', unavailable: '服务提示' }
@@ -51,7 +48,7 @@ const field = shallowRef(null)
 const fieldEditor = ref()
 const photo = shallowRef(null)
 const photoDialog = ref()
-const fullPhoto = ref('')
+const fullPhoto = ref(null)
 const fileInput = ref()
 const composer = ref()
 const log = ref()
@@ -66,7 +63,7 @@ const canSend = computed(() => user.value && !sending.value && !opening.value &&
 async function readAssistantStatus() {
   try {
     const result = await api('/assistant/status', { signal: life.signal })
-    if (!life.signal.aborted) status.value = result.data
+    if (!life.signal.aborted) status.value = result
   } catch {
     // Keep the current chat usable when status refresh is briefly unavailable.
   }
@@ -192,7 +189,12 @@ async function scrollToLatest() {
     scrollToReplyOnReturn = true
     return
   }
-  chat.scrollTop = chat.scrollHeight
+  const latest = chat.querySelector('.chat-turn:last-child .assistant-message')
+  if (latest && latest.offsetHeight > chat.clientHeight) {
+    chat.scrollTop += latest.getBoundingClientRect().top - chat.getBoundingClientRect().top - 8
+  } else {
+    chat.scrollTop = chat.scrollHeight
+  }
 }
 
 function sendOnEnter(event) {
@@ -208,7 +210,7 @@ async function send() {
   chatError.value = ''
   scrollToLatest()
   try {
-    const body = { text: text.value.trim(), answer_mode: answerMode.value }
+    const body = { text: text.value.trim() }
     if (conversation.value) body.conversation_id = conversation.value.id
     if (field.value) body.field_context = fieldPayload(field.value)
     if (photo.value?.sample) body.sample_image = true
@@ -227,8 +229,8 @@ async function send() {
   }
 }
 
-function showPhoto(url) {
-  fullPhoto.value = url
+function showPhoto(url, title = '作物照片') {
+  fullPhoto.value = { url, title }
   photoDialog.value.showModal()
 }
 
@@ -239,7 +241,6 @@ function useStarter(question) {
 
 readAssistantStatus()
 readHistory()
-watch(answerMode, (mode) => localStorage.setItem('hejian-assistant-answer-mode', mode))
 watch([predictionId, sending, opening], async ([id, pendingReply, openingHistory]) => {
   if (!user.value || !id || pendingReply || openingHistory) return
   await nextTick()
@@ -277,9 +278,7 @@ onUnmounted(() => {
         <h1>AI 农业问答助手</h1>
         <p>带入地块参数，咨询种植管理或识别作物病虫害。</p>
       </div>
-      <span v-if="status || answerMode === 'offline'" class="assistant-status"
-        :data-mode="answerMode === 'offline' ? 'local' : status?.mode"
-        :title="answerMode === 'auto' ? assistantStatusTitle : ''">
+      <span v-if="status" class="assistant-status" :data-mode="status.mode" :title="assistantStatusTitle">
         <i class="status-dot"></i>{{ assistantStatusLabel }}
       </span>
     </header>
@@ -303,8 +302,7 @@ onUnmounted(() => {
           <div v-else-if="!turns.length && !sending" class="chat-empty">
             <div class="empty-description">
               <h2>今天想了解什么？</h2>
-              <p v-if="answerMode === 'offline'">只检索并展示本地知识库命中的农技资料，不调用 Qwen。</p>
-              <p v-else>由 Qwen 本地模型直接回答；也可上传叶片照片做本机识别。</p>
+              <p>结合本地农技资料回答，也可以上传叶片照片进行初筛。</p>
             </div>
             <div class="starter-questions" aria-label="试用问题">
               <button v-for="starter in starters" :key="starter.label" type="button" @click="useStarter(starter.question)">
@@ -314,7 +312,11 @@ onUnmounted(() => {
             </div>
             <button type="button" class="sample-button" @click="useSample">
               <img :src="sampleUrl" alt="" width="90" height="59">
-              <span><strong>试用番茄叶片样例</strong><small>附加样图后，发送即可查看识别结果</small></span>
+              <span>
+                <strong>试用番茄叶片样例</strong>
+                <small v-if="status?.leaf_model_ready === false">叶片模型未就绪 · 采用样例原始标注</small>
+                <small v-else>本机叶片初筛 · Grad-CAM 热力图</small>
+              </span>
               <ChevronRight :size="16" />
             </button>
           </div>
@@ -329,7 +331,7 @@ onUnmounted(() => {
                     <img :src="turn.photo_url" :alt="turn.photo_kind === 'sample' ? '番茄叶片样例' : '作物检测照片'" loading="lazy">
                   </button>
                   <details v-if="turn.field_context" class="field-snapshot">
-                    <summary><MapPin :size="13" /><template v-if="turn.field_context.plot_name">{{ turn.field_context.plot_name }} · </template>{{ sourceNames[turn.field_context.source] }}<template v-if="turn.field_context.crop"> · {{ cropName(turn.field_context.crop) }}</template></summary>
+                    <summary><MapPin :size="13" /><template v-if="turn.field_context.plot_name">{{ turn.field_context.plot_name }} · </template>{{ sourceLabel(turn.field_context.source, turn.field_context.device_id) }}<template v-if="turn.field_context.crop"> · {{ cropName(turn.field_context.crop) }}</template></summary>
                     <div class="snapshot-values">
                       <span v-if="turn.field_context.region">{{ turn.field_context.region }}</span>
                       <span v-if="turn.field_context.sampled_at">{{ dateLabel(turn.field_context.sampled_at) }}</span>
@@ -350,7 +352,8 @@ onUnmounted(() => {
                   <div class="message-meta"><strong>禾见助手</strong>{{ replyLabels[turn.reply.mode] }}</div>
                   <div class="assistant-bubble" :data-mode="turn.reply.mode">
                     <p>{{ turn.reply.text }}</p>
-                    <DiagnosisCard v-if="turn.reply.diagnosis" :diagnosis="turn.reply.diagnosis" :demo="turn.reply.mode === 'demo'" />
+                    <DiagnosisCard v-if="turn.reply.diagnosis" :diagnosis="turn.reply.diagnosis" :demo="turn.reply.mode === 'demo'"
+                      @preview="showPhoto($event, 'Grad-CAM 关注区域')" />
                     <KnowledgeSources v-if="turn.reply.sources?.length" :sources="turn.reply.sources" />
                   </div>
                 </div>
@@ -361,13 +364,6 @@ onUnmounted(() => {
         </div>
 
         <form class="composer" @submit.prevent="send">
-          <label class="answer-mode" for="assistant-answer-mode">
-            <span>回答方式</span>
-            <select id="assistant-answer-mode" v-model="answerMode" :disabled="sending || opening">
-              <option value="auto">Qwen 本地模型</option>
-              <option value="offline">本地知识检索</option>
-            </select>
-          </label>
           <div v-if="photo" class="attachment">
             <button type="button" class="attachment-preview" @click="showPhoto(photo.url)">
               <img :src="photo.url" alt="" width="43" height="34"><span>{{ photo.title }}</span>
@@ -376,15 +372,15 @@ onUnmounted(() => {
           </div>
           <div v-if="field" class="attached-field">
             <MapPin :size="15" />
-            <span><template v-if="field.plot_name">{{ field.plot_name }} · </template>{{ sourceNames[field.source] }}<template v-if="field.crop"> · {{ cropName(field.crop) }}</template>
+            <span><template v-if="field.plot_name">{{ field.plot_name }} · </template>{{ sourceLabel(field.source, field.device_id) }}<template v-if="field.crop"> · {{ cropName(field.crop) }}</template>
               <template v-else-if="field.suggested_crop"> · 推荐候选 {{ cropName(field.suggested_crop) }}</template>
               <template v-else> · 作物可在设置中补充</template>
               <template v-if="field.sampled_at"> · {{ dateLabel(field.sampled_at) }}</template></span>
             <button type="button" class="clear-button" aria-label="移除地块资料" :disabled="sending" @click="field = null"><X :size="14" /></button>
           </div>
-          <p v-else-if="lastField" class="composer-note">沿用本对话最近的地块资料 · {{ sourceNames[lastField.source] }}</p>
+          <p v-else-if="lastField" class="composer-note">沿用本对话最近的地块资料 · {{ sourceLabel(lastField.source, lastField.device_id) }}</p>
           <textarea ref="composer" v-model="text" aria-label="农业问题" enterkeyhint="send" maxlength="2400" rows="2"
-            :placeholder="user ? '输入农业问题 · Enter 发送，Shift + Enter 换行' : '登录后可提问和上传照片'"
+            :placeholder="user ? '输入农业问题或描述叶片症状' : '登录后可提问和上传照片'"
             :disabled="!user || sending || opening"
             @keydown.enter="sendOnEnter"></textarea>
           <div class="composer-toolbar">
@@ -401,8 +397,10 @@ onUnmounted(() => {
           </div>
           <p v-if="chatError" class="chat-error" role="alert">{{ chatError }}</p>
           <p v-else-if="turns.length >= 100" class="composer-note">此对话已达 100 轮，可以新建对话继续。</p>
-          <p v-else-if="photo && answerMode === 'offline'" class="composer-note">本地知识检索只使用文字问题，不分析照片；切换到 Qwen 模式可运行本机叶片诊断。</p>
-          <p v-else-if="photo && !status?.model_ready" class="composer-note">图片仍可由本地病害模型识别；Qwen 模型就绪后才能生成回答。</p>
+          <p v-else-if="photo && status?.leaf_model_ready === false" class="composer-note" role="status">
+            {{ photo.sample ? '叶片模型未就绪，本次将依据样例的原始标注回答。' : '叶片模型未就绪，本次无法识别照片。请补充作物名称、症状和发生部位。' }}
+          </p>
+          <p v-else-if="photo && status?.mode === 'knowledge'" class="composer-note">本地小模型暂不可用，文字建议将引用本地资料。</p>
         </form>
       </section>
 
@@ -443,12 +441,12 @@ onUnmounted(() => {
       </aside>
     </div>
 
-    <dialog ref="photoDialog" class="photo-dialog" aria-label="查看作物照片" @close="fullPhoto = ''">
+    <dialog ref="photoDialog" class="photo-dialog" aria-labelledby="photo-title" @close="fullPhoto = null">
       <div class="photo-dialog-header">
-        <h2>作物照片</h2>
+        <h2 id="photo-title">{{ fullPhoto?.title }}</h2>
         <button type="button" class="icon-button" aria-label="关闭照片" @click="photoDialog.close()"><X :size="18" /></button>
       </div>
-      <img v-if="fullPhoto" :src="fullPhoto" alt="作物照片放大预览">
+      <img v-if="fullPhoto" :src="fullPhoto.url" :alt="fullPhoto.title">
     </dialog>
   </div>
 </template>
@@ -469,8 +467,8 @@ onUnmounted(() => {
   font-size: var(--text-xs);
   font-weight: 700;
 }
-.assistant-status[data-mode="demo"], .assistant-status[data-mode="unavailable"] { border-color: var(--warn-border); background: var(--warn-soft); color: var(--warn); }
-.assistant-status[data-mode="demo"] i, .assistant-status[data-mode="unavailable"] i { background: #c08d3e; }
+.assistant-status:not([data-mode="local"]) { border-color: var(--warn-border); background: var(--warn-soft); color: var(--warn); }
+.assistant-status:not([data-mode="local"]) i { background: #c08d3e; }
 .assistant-grid { --chat-height: clamp(530px, calc(100dvh - 190px), 950px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 292px); gap: var(--space-4); height: var(--chat-height); }
 .chat-panel, .history-panel { display: flex; flex-direction: column; min-height: 0; }
 .chat-header, .history-header { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
@@ -535,16 +533,6 @@ onUnmounted(() => {
 .sending-label { display: flex; align-items: center; gap: var(--space-2); color: var(--brand-ink); font-size: var(--text-xs); }
 .sending-label.is-loading > svg { display: none; }
 .composer { border-top: 1px solid var(--border); padding: var(--space-3) var(--space-4); }
-.answer-mode { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--ink-3); font-size: var(--text-xs); }
-.answer-mode select {
-  min-height: var(--control-h-sm);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-sm);
-  background-color: var(--surface);
-  color: var(--ink);
-  font-size: var(--text-xs);
-}
 .composer textarea {
   display: block;
   width: 100%;

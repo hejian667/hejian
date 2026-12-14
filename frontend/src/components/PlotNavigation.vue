@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { MapPin, Pencil, Plus, Settings2, Trash2, X } from '@lucide/vue'
 import {
-  activePlot, activePlots, api, plotKinds, refreshPlots, selectPlot, ungroupedPlot, workspace,
+  activePlot, activePlots, api, hardwarePlots, plotKinds, refreshPlots, selectPlot, ungroupedPlot, workspace,
 } from '../data'
 
 const dialog = ref()
@@ -11,12 +11,16 @@ const editing = ref(null)
 const confirmDelete = ref(null)
 const busy = ref(false)
 const error = ref('')
-const form = reactive({ name: '', kind: 'field', mode: 'simulated', device_id: '' })
+const form = reactive({ name: '', kind: 'field', device_id: '' })
 const user = computed(() => workspace.profile?.user)
 const deviceOptions = computed(() => {
   const bound = activePlots.value.find((plot) => plot.id === editing.value)?.device_id
   return [...new Set([...(bound ? [bound] : []), ...workspace.availableDevices])]
 })
+
+function deviceLabel(device) {
+  return workspace.virtualDevices.includes(device) ? `${device} · 虚拟设备` : device
+}
 
 function open() {
   editing.value = null
@@ -30,8 +34,7 @@ async function edit(plot = null) {
   error.value = ''
   editing.value = plot?.id ?? ''
   Object.assign(form, {
-    name: plot?.name ?? '', kind: plot?.kind ?? 'field', mode: plot?.mode ?? 'simulated',
-    device_id: plot?.device_id ?? '',
+    name: plot?.name ?? '', kind: plot?.kind ?? 'field', device_id: plot?.device_id ?? '',
   })
   await nextTick()
   nameInput.value?.focus()
@@ -44,7 +47,7 @@ async function save() {
   try {
     const saved = await api(editing.value ? `/plots/${editing.value}` : '/plots', {
       method: editing.value ? 'PUT' : 'POST',
-      body: { ...form, device_id: form.mode === 'hardware' ? form.device_id : null },
+      body: { name: form.name, kind: form.kind, mode: 'hardware', device_id: form.device_id },
     })
     const preferred = editing.value ? undefined : saved.id
     editing.value = null
@@ -87,7 +90,7 @@ function close() {
           {{ workspace.plotStatus === 'loading' ? '正在加载…' : '加载失败' }}
         </option>
         <template v-else>
-          <option v-for="plot in activePlots" :key="plot.id" :value="plot.id">{{ plot.name }}</option>
+          <option v-for="plot in hardwarePlots" :key="plot.id" :value="plot.id">{{ plot.name }}</option>
           <option :value="ungroupedPlot">未分组设备</option>
         </template>
       </select>
@@ -120,7 +123,7 @@ function close() {
               <div class="plot-row">
                 <div class="plot-label">
                   <strong>{{ plot.name }}</strong>
-                  <span>{{ plotKinds[plot.kind] }} · {{ plot.device_id || '纯软件模拟' }}</span>
+                  <span>{{ plotKinds[plot.kind] }} · {{ plot.device_id ? deviceLabel(plot.device_id) : '未绑定设备' }}</span>
                 </div>
                 <div class="plot-row-actions">
                   <button type="button" class="icon-button" :title="`编辑 ${plot.name}`" :aria-label="`编辑 ${plot.name}`"
@@ -152,26 +155,19 @@ function close() {
                 <option v-for="(label, value) in plotKinds" :key="value" :value="value">{{ label }}</option>
               </select>
             </label>
-            <label class="field">
-              <span id="plot-mode-label">采集模式</span>
-              <select v-model="form.mode" aria-labelledby="plot-mode-label">
-                <option value="simulated">纯软件模拟</option>
-                <option value="hardware" :disabled="!user">硬件实时</option>
-              </select>
-            </label>
-            <label v-if="form.mode === 'hardware'" class="field plot-name">
+            <label class="field plot-name">
               <span id="plot-device-label">绑定设备</span>
-              <select v-model="form.device_id" aria-labelledby="plot-device-label" required>
+              <select v-model="form.device_id" aria-labelledby="plot-device-label" :required="Boolean(user)" :disabled="!user">
                 <option value="" disabled>{{ deviceOptions.length ? '请选择设备' : '暂无可用设备' }}</option>
-                <option v-for="device in deviceOptions" :key="device" :value="device">{{ device }}</option>
+                <option v-for="device in deviceOptions" :key="device" :value="device">{{ deviceLabel(device) }}</option>
               </select>
             </label>
           </fieldset>
           <p v-if="!user" class="subtle">登录后可绑定硬件设备。</p>
-          <p v-else-if="form.mode === 'hardware' && !deviceOptions.length" class="subtle">可从其他地块解绑设备，或在平台配置中登记设备。</p>
+          <p v-else-if="!deviceOptions.length" class="subtle">可从其他地块解绑设备，或在平台配置中登记设备。</p>
           <div class="plot-editor-actions">
             <button type="button" class="secondary-button" :disabled="busy" @click="editing = null; error = ''">取消</button>
-            <button type="submit" class="primary-button" :disabled="busy || !form.name || (form.mode === 'hardware' && !form.device_id)">
+            <button type="submit" class="primary-button" :disabled="busy || !form.name || !form.device_id || !user">
               {{ busy ? '保存中…' : '保存地块' }}
             </button>
           </div>

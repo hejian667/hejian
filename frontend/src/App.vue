@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Activity, BookOpen, CalendarDays, ChevronDown, ChevronRight, History, LayoutGrid, MessageSquare, Sparkles, UserRound, Wifi } from '@lucide/vue'
 import PlotNavigation from './components/PlotNavigation.vue'
-import { activePlot, currentDay, monitorMode, refreshHealth, refreshPlots, refreshProfile, workspace } from './data'
+import { activePlot, currentDay, refreshHealth, refreshPlots, refreshProfile, workspace } from './data'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,11 +21,15 @@ const navigation = [
 const name = computed(() => workspace.profile?.user?.nickname || '体验访客')
 const assistantSession = computed(() => workspace.profile?.user?.email ?? 'guest')
 const serviceLabel = computed(() => ({ loading: '服务连接中', online: '服务在线', offline: '服务离线' })[workspace.service])
-const sidebarTitle = computed(() => monitorMode.value === 'simulated' ? '模拟演示模式' : '硬件实时模式')
+const sidebarTitle = '设备实时数据'
+const sidebarDevice = computed(() => activePlot.value?.device_id || workspace.device || '设备')
 const sidebarCaption = computed(() => {
   if (workspace.service === 'offline') return '平台连接中断'
-  if (monitorMode.value === 'simulated') return '每 5 秒生成采样'
-  return workspace.health?.broker_connected ? `${activePlot.value?.device_id || workspace.device || '设备'} · MQTT 已连接` : '采样服务 · 模拟兜底'
+  if (workspace.health?.broker_connected) {
+    const virtual = workspace.virtualDevices.includes(sidebarDevice.value) ? '虚拟设备 · ' : ''
+    return `${virtual}${sidebarDevice.value} · MQTT 已连接`
+  }
+  return workspace.health?.hardware_configured ? 'MQTT 未连接' : 'MQTT 未配置'
 })
 const removeNavigationError = router.onError((error, target) => {
   console.error('页面加载失败', error)

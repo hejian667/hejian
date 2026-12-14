@@ -41,9 +41,9 @@ async def diagnose_leaf(file: UploadFile | None = File(default=None)) -> dict:
                 raise HTTPException(status_code=503, detail="模型未就绪，请先训练并安装本地病害模型") from error
             raise HTTPException(status_code=400, detail=str(error)) from error
         try:
-            label = result["top3"][0]["label"]
+            label = disease_service.label_name(result["top3"][0]["label"])
             result["prescription"] = rag_service.answer(
-                f"{label} 叶片病斑 农业防治建议",
+                f"本地叶片初筛（待复核）：{label}。后续如何管理？",
                 top_k=3,
             )
         except Exception as error:

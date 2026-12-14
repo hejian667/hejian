@@ -21,7 +21,7 @@ import xgboostMatrix from '../../../scripts/artifacts/xgboost_confusion_matrix.p
 import lightgbmMatrix from '../../../scripts/artifacts/lightgbm_confusion_matrix.png?url'
 import mlpMatrix from '../../../scripts/artifacts/mlp_confusion_matrix.png?url'
 import placeholderImage from '../assets/assistant-tomato-early-blight-preview.jpg'
-import { api, cropName, yieldPerMu } from '../data'
+import { activePlot, api, cropName, workspace, yieldPerMu } from '../data'
 
 use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -67,7 +67,7 @@ const form = reactive({
   temperature: null,
   humidity: null,
   rainfall: null,
-  pesticide_kg_ha: 0.2,
+  pesticide_kg_ha: null,
 })
 const featureFields = [
   { key: 'nitrogen', label: '土壤氮', unit: 'mg/kg', min: 0, max: 1999 },
@@ -159,23 +159,6 @@ function paramsText(params) {
     `${labels[name] ?? name} ${Number(value).toFixed(1)}`).join(' · ')
 }
 
-function snapshotMetrics(reading) {
-  if (!reading) return
-  for (const key of ['nitrogen', 'phosphorus', 'potassium', 'temperature', 'humidity', 'rainfall']) {
-    if (Number.isFinite(reading[key])) form[key] = reading[key]
-  }
-  setInitialBounds()
-}
-
-function setInitialBounds() {
-  for (const key of ['nitrogen', 'phosphorus', 'potassium']) {
-    const value = Number(form[key])
-    if (!Number.isFinite(value)) continue
-    bounds[key].min = Number(Math.max(0, value * 0.8).toFixed(1))
-    bounds[key].max = Number(Math.min(1999, value * 1.2 + 1).toFixed(1))
-  }
-}
-
 function readFile(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
@@ -227,8 +210,8 @@ async function diagnose() {
 }
 
 function modelFeatures() {
-  const values = Object.fromEntries(featureFields.map(({ key }) => [key, Number(form[key])]))
-  if (!form.crop || Object.values(values).some((value) => !Number.isFinite(value))) {
+  const values = Object.fromEntries(featureFields.map(({ key }) => [key, form[key]]))
+  if (!form.crop || Object.values(values).some((value) => typeof value !== 'number' || !Number.isFinite(value))) {
     throw new Error('请先填写全部预测参数。')
   }
   return { crop: form.crop, ...values }
@@ -391,12 +374,15 @@ async function loadTimeSeries() {
   if (timeBusy.value) return
   timeBusy.value = true
   timeError.value = ''
+  const telemetryQuery = new URLSearchParams({ mode: 'hardware', limit: '200' })
+  if (activePlot.value) telemetryQuery.set('plot_id', activePlot.value.id)
+  else if (workspace.device) telemetryQuery.set('device', workspace.device)
   try {
     const [filtered, history, forecast] = await Promise.all([
       apiV2(`/v2/timeseries/filtered?field=${encodeURIComponent(timeField.value)}&limit=200`, {
         signal: AbortSignal.any([life.signal, AbortSignal.timeout(15000)]),
       }),
-      api('/telemetry?mode=auto&limit=200', {
+      api(`/telemetry?${telemetryQuery}`, {
         signal: AbortSignal.any([life.signal, AbortSignal.timeout(15000)]),
       }),
       apiV2(`/v2/timeseries/forecast?field=${encodeURIComponent(timeField.value)}&horizon=6`, {
@@ -535,7 +521,7 @@ watch([explainResult, waterfallElement], async ([result]) => {
   }
 })
 watch([timeRaw, timeFiltered, anomalyResults, futureValues], () => drawTimeSeries())
-watch(timeField, () => loadTimeSeries())
+watch([timeField, () => activePlot.value?.id, () => workspace.device], () => loadTimeSeries())
 
 onMounted(async () => {
   waterfallChart = init(waterfallElement.value)
@@ -545,13 +531,8 @@ onMounted(async () => {
   waterfallObserver.observe(waterfallElement.value)
   timeObserver.observe(timeChartElement.value)
   try {
-    const [model, sample] = await Promise.all([
-      api('/model', { signal: life.signal }),
-      api('/simulation?count=1', { signal: life.signal }),
-    ])
-    predictionModel.value = model
-    form.crop = model.yield_crops?.[0] ?? ''
-    snapshotMetrics(sample.items?.[0])
+    predictionModel.value = await api('/model', { signal: life.signal })
+    form.crop = predictionModel.value.yield_crops?.[0] ?? ''
   } catch (error) {
     if (!life.signal.aborted) predictionError.value = error.message
   }

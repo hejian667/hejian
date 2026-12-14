@@ -57,20 +57,20 @@ def test_cached_embedding_loads_without_network(monkeypatch):
 def test_local_generation_receives_knowledge_and_is_flagged(monkeypatch):
     calls = []
     monkeypatch.setattr(rag_service, "retrieve", lambda _query, top_k=5: [{
-        "id": "rice-irrigation", "title": "水稻分阶段水分管理",
-        "content": "返青期保持浅水层。", "score": 0.03, "source": "both",
+        "id": "tomato-early-blight", "title": "番茄早疫病识别与预防",
+        "content": "番茄早疫病叶部病斑可逐渐扩展并出现同心轮纹。",
+        "score": 0.03, "source": "both",
     }])
     monkeypatch.setattr(
         rag_service.local_llm_service,
         "generate",
-        lambda prompt, **kwargs: calls.append((prompt, kwargs)) or "结合资料，返青期保持浅水层，并根据田间水分调整灌溉。",
+        lambda prompt, **kwargs: calls.append((prompt, kwargs)) or "1",
     )
     result = rag_service.answer("番茄叶片病斑怎么处理")
     assert result["fallback"] is False
-    assert "返青期保持浅水层" in result["answer"]
-    assert "水稻分阶段水分管理" in calls[0][0]
-    assert "结合用户问题" in calls[0][0]
-    assert calls[0][1]["max_new_tokens"] == 256
+    assert result["answer"] == "番茄早疫病叶部病斑可逐渐扩展并出现同心轮纹。"
+    assert "番茄早疫病识别与预防" in calls[0][0]
+    assert calls[0][1]["max_new_tokens"] > 0
 
 
 def test_fallback_when_local_model_is_unavailable(monkeypatch):
@@ -123,16 +123,14 @@ def test_v2_rag_answer_api(client, monkeypatch):
         "score": 0.03, "source": "both",
     }])
     monkeypatch.setattr(
-        rag_service.local_llm_service,
-        "generate",
-        lambda _prompt, **_kwargs: "请先观察叶片正反面，并结合当地植保建议处理。",
+        rag_service.local_llm_service, "generate", lambda _prompt, **_kwargs: "1",
     )
     response = client.post("/api/v2/rag/answer", json={"query": "叶子发黄起黑斑"})
     assert response.status_code == 200, response.text
     result = response.json()
     assert set(result) == {"answer", "sources", "fallback"}
     assert result["fallback"] is False
-    assert result["answer"] == "请先观察叶片正反面，并结合当地植保建议处理。"
+    assert result["answer"] == "按资料巡查。"
 
 
 def test_v2_answer_local_model_failure_is_200(client, monkeypatch):
@@ -145,8 +143,8 @@ def test_v2_answer_local_model_failure_is_200(client, monkeypatch):
 
 
 def test_default_local_llm_settings(monkeypatch):
-    for name in ("LOCAL_LLM_DEVICE",):
+    for name in ("LOCAL_LLM_DEVICE", "LOCAL_LLM_MODEL_PATH"):
         monkeypatch.delenv(name, raising=False)
     settings = Settings(_env_file=None)
-    assert settings.local_llm_device == "CPU"
+    assert settings.local_llm_device == "GPU"
     assert settings.local_llm_model_path.name == "qwen3.5-0.8b-int4-ov"

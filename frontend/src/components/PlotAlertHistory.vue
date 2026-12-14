@@ -1,15 +1,12 @@
 <script setup>
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { onUnmounted, ref, shallowRef, watch } from 'vue'
 import { Bell, RefreshCw } from '@lucide/vue'
-import { api, dateLabel, metrics, sourceNames } from '../data'
+import { api, dateLabel, metrics, sourceLabel } from '../data'
 
 const props = defineProps({
   plot: { type: Object, required: true },
   hours: { type: Number, required: true },
-  simulating: Boolean,
 })
-const selection = ref('auto')
-const source = computed(() => selection.value === 'auto' && props.simulating ? 'simulated' : selection.value)
 const stats = shallowRef(null)
 const history = shallowRef(null)
 const loading = ref(false)
@@ -26,7 +23,7 @@ async function load() {
   history.value = null
   const now = Date.now()
   const query = new URLSearchParams({
-    mode: source.value,
+    mode: 'hardware',
     start: new Date(now - props.hours * 3600000).toISOString(),
     end: new Date(now).toISOString(),
   })
@@ -34,7 +31,7 @@ async function load() {
   try {
     const report = await api(`/plots/${props.plot.id}/stats?${query}`, { signal })
     // 本次告警列表沿用统计返回的来源。
-    query.set('mode', report.source)
+    query.set('mode', 'hardware')
     query.set('plot_id', props.plot.id)
     query.set('limit', '6')
     const alarms = await api(`/alerts?${query}`, { signal })
@@ -54,7 +51,7 @@ function describe(alert) {
   return `${metric?.label ?? alert.metric}${alert.direction === 'high' ? '偏高' : '偏低'} ${alert.value} ${metric?.unit ?? ''}`.trim()
 }
 
-watch([source, () => props.hours, () => props.plot.device_id], load, { immediate: true })
+watch([() => props.hours, () => props.plot.device_id], load, { immediate: true })
 onUnmounted(() => pending?.abort())
 </script>
 
@@ -64,11 +61,6 @@ onUnmounted(() => pending?.abort())
       <div class="section-title"><Bell :size="17" /><h2 id="plot-alerts-title">告警记录</h2></div>
       <div class="alert-history-actions">
         <span class="subtle">最近 {{ hours }} 小时</span>
-        <select v-if="plot.has_hardware_history" v-model="selection" aria-label="告警数据来源">
-          <option value="auto">跟随监测</option>
-          <option value="hardware">硬件记录</option>
-          <option value="simulated">模拟记录</option>
-        </select>
         <button type="button" class="icon-button" :disabled="loading" title="刷新告警记录" aria-label="刷新告警记录"
           @click="load"><RefreshCw :size="15" /></button>
       </div>
@@ -77,7 +69,7 @@ onUnmounted(() => pending?.abort())
     <p v-else-if="loading" class="subtle" role="status">正在查询告警记录…</p>
     <template v-else-if="stats && history">
       <dl class="history-totals">
-        <div><dt>数据来源</dt><dd>{{ stats.fallback_reason ? '模拟兜底' : sourceNames[stats.source] }}</dd></div>
+        <div><dt>数据来源</dt><dd>{{ sourceLabel(stats.source, plot.device_id) }}</dd></div>
         <div><dt>采样数</dt><dd>{{ stats.sample_count }}</dd></div>
         <div><dt>触发告警的采样</dt><dd>{{ stats.alert_sample_count }}</dd></div>
         <div><dt>预测记录</dt><dd>{{ stats.prediction_count }}</dd></div>

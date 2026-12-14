@@ -3,7 +3,7 @@ import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } fro
 import { ArrowRight, ChevronLeft, ChevronRight, ClipboardList, Download, History, ListFilter, Trash2, X } from '@lucide/vue'
 import {
   activePlot, api, canUseMonitoring, cropName, dateLabel, predictionKindNames, refreshProfile,
-  sourceNames, workspace, yieldPerMu,
+  sourceLabel, sourceNames, workspace, yieldPerMu,
 } from '../data'
 import PredictionRecordDetail from './PredictionRecordDetail.vue'
 
@@ -278,7 +278,7 @@ onUnmounted(() => {
             <td class="record-kind" role="cell">
               {{ predictionKindNames[record.kind] }}<small v-if="record.plot_name" class="record-plot">{{ record.plot_name }}</small>
             </td>
-            <td class="record-source" role="cell"><span class="pill source-pill" :data-source="record.source">{{ sourceNames[record.source] }}</span></td>
+            <td class="record-source" role="cell"><span class="pill source-pill" :data-source="record.source">{{ sourceLabel(record.source, record.device_id) }}</span></td>
             <td class="record-outcome" role="cell">
               <div v-if="record.recommendations.length"><small>首选</small> <strong>{{ cropName(record.recommendations[0].crop) }}</strong></div>
               <div v-if="record.yield_kg_ha != null"><strong>{{ cropName(record.yield_crop) }}</strong> · {{ yieldPerMu(record.yield_kg_ha) }} kg/亩</div>
@@ -309,7 +309,7 @@ onUnmounted(() => {
     <header class="dialog-header">
       <div>
         <h2 id="detail-title">{{ detail ? `${predictionKindNames[detail.kind]}详情` : '预测详情' }}</h2>
-        <p v-if="detail"><time :datetime="detail.created_at">{{ dateLabel(detail.created_at) }}</time> · {{ sourceNames[detail.source] }}<template v-if="detail.device_id"> · {{ detail.device_id }}</template></p>
+        <p v-if="detail"><time :datetime="detail.created_at">{{ dateLabel(detail.created_at) }}</time> · {{ sourceLabel(detail.source, detail.device_id) }}<template v-if="detail.device_id"> · {{ detail.device_id }}</template></p>
       </div>
       <button type="button" class="icon-button" aria-label="关闭详情" :disabled="deleting" autofocus @click="closeDetail"><X :size="18" /></button>
     </header>

@@ -24,7 +24,10 @@ export const cropNames = {
   papaya: '木瓜', pigeonpeas: '木豆', pomegranate: '石榴', watermelon: '西瓜',
 }
 export const cropName = (crop) => crop ? cropNames[crop] ?? crop : '—'
-export const sourceNames = { manual: '手动录入', hardware: '硬件采集', simulated: '模拟采样' }
+export const sourceNames = { manual: '手动录入', hardware: '硬件采集', simulated: '历史演示数据' }
+export const sourceLabel = (source, deviceId) => source === 'hardware' && workspace.virtualDevices.includes(deviceId)
+  ? '虚拟设备采集'
+  : sourceNames[source]
 export const plotKinds = { field: '露天地块', greenhouse: '温室' }
 export const predictionKindNames = { recommendation: '作物推荐', yield: '产量预测', combined: '联合预测' }
 export const monitorLabels = {
@@ -37,9 +40,9 @@ export const monitorLabels = {
 }
 
 export const workspace = reactive({
-  mode: localStorage.getItem('hejian-mode') === 'simulated' ? 'simulated' : 'hardware',
   device: localStorage.getItem('hejian-device') || '',
   devices: [],
+  virtualDevices: [],
   health: null,
   service: 'loading',
   profile: null,
@@ -53,26 +56,12 @@ export const workspace = reactive({
 
 export const ungroupedPlot = 'ungrouped'
 export const activePlots = computed(() => workspace.plots.filter((plot) => !plot.archived_at))
-export const activePlot = computed(() => activePlots.value.find((plot) => plot.id === workspace.plotSelection))
+export const hardwarePlots = computed(() => activePlots.value.filter((plot) => plot.device_id))
+export const activePlot = computed(() => hardwarePlots.value.find((plot) => plot.id === workspace.plotSelection))
 export const canUseMonitoring = computed(() => Boolean(
   activePlot.value || workspace.plotStatus === 'error' ||
   (workspace.plotStatus === 'ready' && workspace.plotSelection === ungroupedPlot),
 ))
-const plotModes = reactive({})
-export const monitorMode = computed(() => {
-  const plot = activePlot.value
-  if (!plot) return workspace.mode
-  return plot.mode === 'simulated' ? 'simulated' : plotModes[plot.id] || 'hardware'
-})
-
-export function selectMode(mode) {
-  if (activePlot.value) {
-    plotModes[activePlot.value.id] = mode
-    return
-  }
-  workspace.mode = mode
-  localStorage.setItem('hejian-mode', mode)
-}
 
 export function selectDevice(device) {
   workspace.device = device
@@ -101,6 +90,7 @@ export async function refreshHealth() {
     const health = await api('/health', { signal: AbortSignal.timeout(6000) })
     workspace.health = health
     workspace.devices = health.device_ids
+    workspace.virtualDevices = health.virtual_device_ids ?? []
     if (!workspace.devices.includes(workspace.device) && workspace.devices.length) selectDevice(workspace.devices[0])
     workspace.service = 'online'
   } catch {
@@ -141,9 +131,9 @@ export async function refreshPlots(preferred) {
     }
     workspace.plots = roster.items
     workspace.availableDevices = roster.available_devices
-    if (preferred && activePlots.value.some((plot) => plot.id === preferred)) selectPlot(preferred)
+    if (preferred && hardwarePlots.value.some((plot) => plot.id === preferred)) selectPlot(preferred)
     if (!activePlot.value && workspace.plotSelection !== ungroupedPlot) {
-      selectPlot(activePlots.value[0]?.id || ungroupedPlot)
+      selectPlot(hardwarePlots.value[0]?.id || ungroupedPlot)
     }
     workspace.plotStatus = 'ready'
     workspace.plotError = ''

@@ -426,8 +426,6 @@ summary:focus-visible,
 }
 .segment button:hover:not(:disabled) { background: #e2ece1; color: var(--ink); }
 .segment button[aria-pressed="true"] { background: var(--surface); color: var(--brand-ink); box-shadow: var(--shadow-xs); }
-.mode-toggle button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
-.mode-toggle button[aria-pressed="true"]:hover:not(:disabled) { background: var(--brand-strong); }
 .range-toggle { padding: 2px; border-radius: var(--r-sm); }
 .range-toggle button { min-height: 28px; padding: 0 var(--space-2); }
 
@@ -552,7 +550,7 @@ summary:focus-visible,
   white-space: nowrap;
 }
 .green-pill { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand-soft-border); }
-.fallback-pill { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+.waiting-pill { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
 .source-pill { background: #eaf1ec; color: #3b6650; }
 .source-pill[data-source="manual"] { background: #eef1f4; color: #475b6a; }
 .source-pill[data-source="hardware"] { background: #e6f1f0; color: #2f645b; }
@@ -974,7 +972,6 @@ tbody tr:hover { background: #fafcfa; }
   .page-heading { align-items: flex-start; flex-wrap: wrap; gap: var(--space-2); min-height: 0; margin-bottom: var(--space-4); }
   .page-heading p { font-size: var(--text-xs); }
   .heading-actions { flex-wrap: wrap; }
-  .mode-toggle button { padding-inline: var(--space-2); }
   .field-hero { min-height: 148px; padding: var(--space-4) var(--space-4); gap: var(--space-2); background-position: 62% center; }
   .hero-update { min-width: 0; padding: var(--space-2) var(--space-3); }
   .hero-update strong { font-size: var(--text-xl); }
