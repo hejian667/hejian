@@ -340,7 +340,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 | `GET` | `/api/health` | 服务和 MQTT 连接状态。 |
 | `GET` | `/api/knowledge` | 浏览农业知识库，传入 `q` 可搜索条目及其官方来源。 |
 | `POST` | `/api/v2/rag/search` | 本地中文向量与 BM25 检索，RRF 融合后返回条目、分数和召回来源。 |
-| `POST` | `/api/v2/rag/answer` | 由本机 OpenVINO 小模型结合检索条目回答；模型不可用时回退到本地检索模板。 |
+| `POST` | `/api/v2/rag/answer` | 由本机 OpenVINO Qwen 结合检索条目生成回答，模型不可用时返回检索摘要和来源。 |
 | `GET` | `/api/model` | 推荐与产量模型分别返回的数据来源、版本和评估结果。 |
 | `POST` | `/api/v2/explain` | 对现有 XGBoost 产量预测返回 SHAP 基线值、预测值和贡献最大的八项。 |
 | `POST` | `/api/v2/optimize` | 在请求提供的参数范围内运行有界产量搜索；缺参返回 `422`，运行超过 10 秒返回 `504`。 |
@@ -373,7 +373,7 @@ N/P/K 使用 mg/kg，温度使用 ℃，湿度使用 %RH。降雨量按作物生
 
 `POST /api/v2/rag/search` 接收 `{"query":"叶子发黄起黑斑","top_k":5}`。返回数组中的每项为 `id/title/content/score/source`，`source` 是 `vector`、`bm25` 或 `both`。向量和 BM25 分别最多召回 20 条，融合使用从 1 开始的排名及 `RRF k=60`；没有词项证据的 BM25 零分项不参与投票。没有 BM25 命中且向量最高余弦相似度低于 0.35 时返回空数组。`GET /api/knowledge?q=...` 使用相同检索，保留原 `code/message/data.items` 和官方来源字段；空查询仍列出全部条目。首次部署尚未构建索引时，旧接口暂用原检索，v2 搜索返回说明构建步骤的 `503`。
 
-`POST /api/v2/rag/answer` 接收 `{"query":"叶子发黄起黑斑"}`。本机 OpenVINO GenAI 加载 Qwen2.5 1.5B INT4，默认优先尝试 GPU，再回退到 CPU。小模型从最多三条本地资料中选取要点，服务核对原文后返回短答和对应来源。首次使用前运行以下命令安装依赖、构建知识索引并下载模型。
+`POST /api/v2/rag/answer` 接收 `{"query":"叶子发黄起黑斑"}`。本机 OpenVINO GenAI 加载 Qwen3.5 0.8B INT4，默认优先尝试 GPU，再回退到 CPU。小模型从最多三条本地资料中选取要点，服务核对原文后返回短答和对应来源。首次使用前运行以下命令安装依赖、构建知识索引并下载模型。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt

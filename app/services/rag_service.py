@@ -181,6 +181,15 @@ def _matching_crops(query: str, results: list[dict]) -> list[dict]:
     return [doc for doc in results if not crops.get(doc["id"]) or crops[doc["id"]] & mentioned]
 
 
+def retrieve_only(query: str, top_k: int = 5) -> dict:
+    """Return matching local references without invoking a language model."""
+    results = _matching_crops(query, retrieve(query, top_k=top_k))
+    return {
+        "answer": _template_answer(results),
+        "sources": results[:3],
+    }
+
+
 def _local_llm_answer(query: str, results: list[dict]) -> tuple[str, list[dict]]:
     candidates = results[:3]
     if not candidates:

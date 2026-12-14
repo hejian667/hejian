@@ -155,24 +155,34 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.account-panel { margin-bottom: 17px; padding: 16px 18px; }
+.account-panel { margin-bottom: var(--space-4); padding: var(--space-4) var(--space-5); }
 .account-toolbar, .account-tools, .account-identity, .account-count { display: flex; align-items: center; }
-.account-toolbar { justify-content: space-between; flex-wrap: wrap; gap: 13px 18px; }
-.account-identity { min-width: 0; gap: 11px; }
-.account-identity h2 { color: var(--heading); font-size: 17px; overflow-wrap: anywhere; }
-.account-identity p { margin-top: 3px; color: #566d5e; font-size: 12px; overflow-wrap: anywhere; }
-.account-tools { flex-wrap: wrap; gap: 9px 17px; }
-.account-count { gap: 6px; color: #516e5b; font-size: 12px; }
-.account-count strong { padding-inline: 2px; color: #275339; font-size: 16px; font-variant-numeric: tabular-nums; }
-.account-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-.account-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 12px; margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line); }
-.auth-fields { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
-.auth-fields .field { flex: 1 1 145px; }
-.account-feedback { width: fit-content; margin-top: 10px; }
+.account-toolbar { justify-content: space-between; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
+.account-identity { min-width: 0; gap: var(--space-3); }
+.account-identity h2 { color: var(--ink); font-size: var(--text-xl); overflow-wrap: anywhere; }
+.account-identity p { margin-top: 3px; color: var(--ink-3); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.account-tools { flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.account-count { gap: 6px; color: var(--ink-2); font-size: var(--text-xs); }
+.account-count strong { padding-inline: 2px; color: var(--brand-ink); font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+.account-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.account-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.auth-fields { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-3); }
+.auth-fields .field { flex: 1 1 150px; }
+.account-feedback { width: fit-content; margin-top: var(--space-3); }
 @media (max-width: 620px) {
-  .account-panel { padding-inline: 12px; }
+  .account-panel { padding-inline: var(--space-3); }
   .account-tools { justify-content: space-between; width: 100%; }
   .auth-fields { width: 100%; }
+  .account-form .account-actions { width: 100%; }
+  .account-form .account-actions > :is(.primary-button, .secondary-button) { flex: 1; }
 }
 </style>
 

@@ -6,7 +6,7 @@ from backend.app.agricultural_knowledge import KnowledgeEntry, KnowledgeSource, 
 from backend.app.assistant_model import (
     AssistantExchange, FIELD_LABELS, FIELD_SOURCES, PHOTO_QUESTION, SAMPLE_DIAGNOSIS,
 )
-from backend.app.assistant_schemas import AssistantReply, Diagnosis, LeafCandidate
+from backend.app.assistant_schemas import AnswerMode, AssistantReply, Diagnosis, LeafCandidate
 from app.services import disease_service, rag_service
 
 
@@ -103,9 +103,22 @@ def _sources_for(results: list[dict]) -> list[KnowledgeSource]:
     return sources
 
 
-def answer(turn: AssistantExchange, history: list[AssistantExchange]) -> AssistantReply:
-    """Answer through local retrieval and the local model; never call an API endpoint."""
+def answer(
+    turn: AssistantExchange,
+    history: list[AssistantExchange],
+    answer_mode: AnswerMode = "auto",
+) -> AssistantReply:
+    """Use local RAG by default and keep retrieval-only requests compatible."""
     query = _retrieval_query(turn, history)
+    if answer_mode == "offline":
+        result = rag_service.retrieve_only(query, top_k=5)
+        photo_note = "未识别本轮照片，以下资料仅根据文字问题检索。\n\n" if turn.photo else ""
+        return AssistantReply(
+            mode="knowledge",
+            text=photo_note + result["answer"],
+            sources=_sources_for(result["sources"]),
+        )
+
     diagnosis = None
     photo_note = ""
     if turn.photo is not None:

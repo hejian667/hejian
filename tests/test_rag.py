@@ -143,8 +143,8 @@ def test_v2_answer_local_model_failure_is_200(client, monkeypatch):
 
 
 def test_default_local_llm_settings(monkeypatch):
-    for name in ("LOCAL_LLM_DEVICE",):
+    for name in ("LOCAL_LLM_DEVICE", "LOCAL_LLM_MODEL_PATH"):
         monkeypatch.delenv(name, raising=False)
     settings = Settings(_env_file=None)
     assert settings.local_llm_device == "GPU"
-    assert settings.local_llm_model_path.name == "qwen2.5-1.5b-instruct-int4-ov"
+    assert settings.local_llm_model_path.name == "qwen3.5-0.8b-int4-ov"

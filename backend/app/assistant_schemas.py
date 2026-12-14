@@ -80,7 +80,10 @@ class TurnInput(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2400)] = ""
     image_base64: Annotated[str, StringConstraints(min_length=1, max_length=MAX_ENCODED_PHOTO)] | None = None
     sample_image: bool = False
-    answer_mode: AnswerMode = "auto"
+    answer_mode: AnswerMode = Field(
+        default="auto",
+        description="auto 用本地资料和 Qwen 回答，offline 只检索本地知识库。",
+    )
     field_context: Annotated[ManualFieldInput | SampleFieldInput, Field(discriminator="source")] | None = None
 
     @model_validator(mode="after")

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .api import DB
 from .assistant_model import (
-    PHOTO_QUESTION, SAMPLE_PHOTO, SAMPLE_QUESTION, AssistantExchange, clean_upload, offline_knowledge_reply,
+    PHOTO_QUESTION, SAMPLE_PHOTO, SAMPLE_QUESTION, AssistantExchange, clean_upload,
 )
 from .assistant_schemas import (
     MAX_CONVERSATION_TURNS, MAX_ENCODED_PHOTO, AssistantConnectionInput, AssistantConnectionState, AssistantReply,
@@ -25,7 +25,7 @@ from .schemas import ApiResponse, DeviceId, PlotId, PredictionId, PredictionResu
 from .sessions import current_session
 from .telemetry import simulated_sample, simulation_device_id, simulation_time
 from .telemetry_routes import hardware_reading, telemetry_target
-from app.services import disease_service, local_assistant, local_llm_service
+from app.services import disease_service, local_assistant, local_llm_service, rag_service
 
 HISTORY_TURNS = 6
 MAX_REQUEST_BYTES = MAX_ENCODED_PHOTO + 32768
@@ -72,12 +72,6 @@ def require_user(request: Request, db: DB) -> str:
 
 
 UserId = Annotated[str, Depends(require_user)]
-
-
-def _answer(request: Request, token: bytes | None, exchange: AssistantExchange, history: list[AssistantExchange]):
-    """The chat endpoint always uses local retrieval and local inference."""
-    del request, token
-    return local_assistant.answer(exchange, history)
 
 
 def _field_values(values: dict) -> FieldValues:
@@ -333,10 +327,10 @@ def create_turn(data: TurnInput, request: Request, db: DB, user_id: UserId):
     history = _history(db, conversation_id, exchange) if conversation else []
     # 释放数据库事务后运行本机检索和推理，不把对话内容发送到外部服务。
     db.rollback()
-    reply = (
-        offline_knowledge_reply(exchange, history)
-        if data.answer_mode == "offline" else _answer(request, None, exchange, history)
-    )
+    try:
+        reply = local_assistant.answer(exchange, history, data.answer_mode)
+    except rag_service.IndexUnavailable as error:
+        raise HTTPException(503, "本地知识库索引未就绪，请先运行 scripts/build_index.py。") from error
 
     saved_at = now_utc()
     number = old_count + 1

@@ -38,16 +38,16 @@ function draw() {
     max: end,
     splitNumber: 5,
     axisTick: { show: false },
-    axisLine: { lineStyle: { color: '#dfe8e0' } },
-    axisLabel: { color: '#52695d', fontSize: 11, hideOverlap: true, formatter: minuteLabel },
+    axisLine: { lineStyle: { color: '#d5e3d6' } },
+    axisLabel: { color: '#5b6f64', fontSize: 11, hideOverlap: true, formatter: minuteLabel },
     splitLine: { show: false },
   }
   const valueAxis = {
     type: 'value',
     scale: true,
     splitNumber: 3,
-    axisLabel: { color: '#52695d', fontSize: 11 },
-    splitLine: { lineStyle: { color: '#e5ede5', type: 'dashed' } },
+    axisLabel: { color: '#5b6f64', fontSize: 11 },
+    splitLine: { lineStyle: { color: '#e1e8e0', type: 'dashed' } },
   }
 
   // 温湿度共用时间轴，pH 使用下方独立量程，横向定位到同一时刻。
@@ -68,8 +68,8 @@ function draw() {
       renderMode: 'richText',
       axisPointer: { type: 'line', lineStyle: { color: '#9ab0a1', type: 'dashed' } },
       backgroundColor: '#fff',
-      borderColor: '#e4ede6',
-      textStyle: { color: '#213f32', fontSize: 12 },
+      borderColor: '#e1e8e0',
+      textStyle: { color: '#1b3227', fontSize: 12 },
       formatter: (items) => {
         if (!items.length) return ''
         return [
