@@ -140,8 +140,9 @@ Vite 会转发 `/api` 的 HTTP 请求和 WebSocket 连接，后端默认地址�
 ```mermaid
 flowchart LR
   A[DHT22 空气温湿度] --> ESP32
-  B[pH 调理模块与 RS485 NPK] --> ESP32
+  B[RS485 土壤探头 pH 与 NPK 相关寄存器] --> ESP32
   ESP32 -->|Wi-Fi / MQTT QoS 1| C[EMQX]
+  ESP32 -->|BLE GATT| L[附近浏览器或小程序]
   S[独立 MQTT 虚拟设备程序] -->|专属设备主题 / QoS 1| C
   C -->|设备专属遥测主题| D[FastAPI 校验和订阅]
   D -->|通过校验| E[InfluxDB 2.x 时序数据]
@@ -152,6 +153,8 @@ flowchart LR
   H --> J[MySQL 或本地 SQLite 记录]
   I --> J
 ```
+
+当前 ESP32 硬件型号、接线与 BLE 读取步骤见 [硬件接线与联调](docs/hardware_wiring_and_firmware_plan.md)。
 
 **通信格式**  
 设备须连接使用 TLS/用户名密码保护的 MQTT 服务，使用至少一次交付和固定主题发送以下消息。
@@ -171,7 +174,7 @@ flowchart LR
 }
 ```
 
-订阅主题为 `hejian/devices/{设备编号}/telemetry`。接收端将带时区的时间戳统一转换为 UTC，校验设备白名单、主题与设备编号的一致性和全部六项数值。可接受的采样范围为温度 −40–85 ℃、相对湿度 0–100 %RH、pH 0–14、NPK 0–1999 mg/kg。带雨量计的设备可在 `values` 中增加非负数值 `rainfall`（mm）。超前超过 30 秒或延迟超过七天的消息会被丢弃。七天内的合法历史样本可入库，实时硬件展示默认要求采样距当前时间不超过 90 秒。
+订阅主题为 `hejian/devices/{设备编号}/telemetry`。接收端将带时区的时间戳统一转换为 UTC，并校验设备白名单、主题与设备编号的一致性。温度、湿度和 pH 必须有效，尚未标定的氮、磷、钾可以省略；填写时量程为 0–1999 mg/kg。缺少 NPK 的采样可显示并入库，涉及完整特征的预测仍要求有效 NPK。带雨量计的设备可在 `values` 中增加非负数值 `rainfall`（mm）。超前超过 30 秒或延迟超过七天的消息会被丢弃。七天内的合法历史样本可入库，实时硬件展示默认要求采样距当前时间不超过 90 秒。
 
 ### 实时推送与告警
 

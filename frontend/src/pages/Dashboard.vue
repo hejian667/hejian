@@ -31,31 +31,41 @@ const fieldName = computed(() => bluetoothState.mode === 'bluetooth'
   : activePlot.value?.name || snapshot.value?.device_id || workspace.device || '等待设备')
 const status = computed(() => failed.value ? 'error' : snapshot.value?.status || 'loading')
 const latest = computed(() => snapshot.value?.latest)
-const metricReading = computed(() => {
-  if (bluetoothState.mode !== 'bluetooth') return latest.value
-  if (!bluetoothState.telemetry) return null
-  return {
-    ...bluetoothState.telemetry,
-    nitrogen: latest.value?.nitrogen,
-    phosphorus: latest.value?.phosphorus,
-    potassium: latest.value?.potassium,
-  }
-})
-const bluetoothMetrics = new Set(['temperature', 'humidity', 'ph'])
+const metricReading = computed(() => bluetoothState.mode === 'bluetooth'
+  ? bluetoothState.telemetry
+  : latest.value)
 const deltas = computed(() => {
   if (bluetoothState.mode === 'bluetooth' || !latest.value) return {}
   const threshold = Date.parse(latest.value.sampled_at) - 3600000
   const reference = snapshot.value.series.findLast((sample) => Date.parse(sample.sampled_at) <= threshold)
   if (!reference) return {}
-  return Object.fromEntries(metrics.map(({ key, precision }) => [
-    key, Number((latest.value[key] - reference[key]).toFixed(precision)),
-  ]))
+  return Object.fromEntries(metrics
+    .filter(({ key }) => Number.isFinite(latest.value[key]) && Number.isFinite(reference[key]))
+    .map(({ key, precision }) => [
+      key, Number((latest.value[key] - reference[key]).toFixed(precision)),
+    ]))
 })
 const nutrients = metrics.slice(3)
+const nutrientsAvailable = computed(() => Boolean(
+  metricReading.value &&
+    nutrients.every(({ key }) => Number.isFinite(metricReading.value[key])),
+))
 const scale = computed(() => {
-  const maximum = Math.max(...nutrients.map(({ key }) => latest.value?.[key] ?? 0))
+  const maximum = Math.max(...nutrients.map(({ key }) => metricReading.value?.[key] ?? 0))
   return Math.max(200, Math.ceil(maximum / 50) * 50)
 })
+function formatMetric(reading, metric) {
+  const value = reading?.[metric.key]
+  if (Number.isFinite(value)) return value.toFixed(metric.precision)
+  return nutrients.includes(metric) && bluetoothState.mode !== 'bluetooth' ? '待标定' : '—'
+}
+function metricCaption(reading, metric) {
+  if (bluetoothState.mode === 'bluetooth') {
+    if (Number.isFinite(reading?.[metric.key])) return '蓝牙实时读数'
+    return bluetoothState.status === 'connecting' ? '正在连接蓝牙' : '等待蓝牙采样'
+  }
+  return !latest.value ? '等待采样' : Number.isFinite(latest.value[metric.key]) ? '最近采样' : 'NPK 未标定'
+}
 const devices = computed(() => snapshot.value?.devices ?? [])
 const onlineDeviceCount = computed(() => devices.value.filter((device) => device.online).length)
 const deviceStats = computed(() => [
@@ -313,11 +323,7 @@ onUnmounted(() => {
             <h3>{{ metric.label }}</h3>
           </div>
           <div class="metric-reading">
-            <strong :key="metricReading?.sampled_at">
-              {{ bluetoothState.mode === 'bluetooth'
-                ? Number.isFinite(metricReading?.[metric.key]) ? metricReading[metric.key].toFixed(metric.precision) : '—'
-                : latest ? latest[metric.key].toFixed(metric.precision) : '—' }}
-            </strong>
+            <strong :key="metricReading?.sampled_at">{{ formatMetric(metricReading, metric) }}</strong>
             <span v-if="metric.unit">{{ metric.unit }}</span>
           </div>
           <div v-if="deltas[metric.key] !== undefined" class="metric-delta">
@@ -330,13 +336,7 @@ onUnmounted(() => {
             <span>较 1 小时前</span>
           </div>
           <div v-else class="metric-delta">
-            {{ bluetoothState.mode === 'bluetooth'
-              ? Number.isFinite(metricReading?.[metric.key])
-                ? bluetoothMetrics.has(metric.key) ? '蓝牙实时读数' : '平台传感器数据'
-                : bluetoothMetrics.has(metric.key)
-                  ? bluetoothState.status === 'connecting' ? '正在连接蓝牙' : '等待蓝牙采样'
-                  : 'NPK 未标定'
-              : latest ? '最近采样' : '等待采样' }}
+            {{ metricCaption(metricReading, metric) }}
           </div>
         </article>
       </div>
@@ -383,8 +383,11 @@ onUnmounted(() => {
           <div><h2 id="nutrients-title">氮磷钾雷达图</h2><p>最新采样 · 统一量程 0–{{ scale }} mg/kg</p></div>
           <span class="chart-icon"><Radar :size="19" /></span>
         </div>
-        <ParameterRadar :key="`${snapshot?.mode}:${snapshot?.device_id}`" :fields="nutrients" :values="latest"
-          :shared-max="scale" title="氮磷钾（NPK）雷达图" animate />
+        <ParameterRadar v-if="nutrientsAvailable" :key="`${bluetoothState.mode}:${snapshot?.mode}:${snapshot?.device_id}`"
+          :fields="nutrients" :values="metricReading" :shared-max="scale" title="氮磷钾（NPK）雷达图" animate />
+        <div v-else class="chart-empty" role="status">
+          {{ bluetoothState.mode === 'bluetooth' ? '等待蓝牙 NPK 数据' : 'NPK 尚未标定，完成测值录入后显示' }}
+        </div>
       </section>
     </div>
 
@@ -401,7 +404,7 @@ onUnmounted(() => {
           <tbody>
             <tr v-for="reading in snapshot.recent" :key="reading.sampled_at">
               <td>{{ timeLabel(reading.sampled_at) }}</td>
-              <td v-for="metric in metrics" :key="metric.key">{{ reading[metric.key].toFixed(metric.precision) }}</td>
+              <td v-for="metric in metrics" :key="metric.key">{{ formatMetric(reading, metric) }}</td>
             </tr>
           </tbody>
         </table>
