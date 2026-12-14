@@ -311,7 +311,7 @@ onMounted(async () => {
       <p v-else class="management-empty">暂无账号操作记录</p>
     </section>
 
-    <div class="account-records" :inert="switchingSession" :aria-busy="switchingSession">
+    <div id="prediction-records" class="account-records" :inert="switchingSession" :aria-busy="switchingSession">
       <PredictionHistory :key="sessionRevision" />
     </div>
   </div>

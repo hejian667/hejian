@@ -223,7 +223,7 @@ onUnmounted(() => life.abort())
         <h1>智能预测</h1>
         <p>根据田间条件推荐作物、生成种植方案并估算单位面积产量。</p>
       </div>
-      <RouterLink to="/history" class="secondary-button prediction-history">
+      <RouterLink to="/account#prediction-records" class="secondary-button prediction-history">
         <ClipboardList :size="16" />预测记录<ArrowRight :size="15" />
       </RouterLink>
     </div>

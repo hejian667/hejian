@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, BookOpen, CalendarDays, ChevronDown, ChevronRight, History, LayoutGrid, MessageSquare, Sparkles, UserRound, Wifi } from '@lucide/vue'
+import { Activity, BookOpen, CalendarDays, ChevronDown, ChevronRight, LayoutGrid, MessageSquare, Sparkles, UserRound, Wifi } from '@lucide/vue'
 import PlotNavigation from './components/PlotNavigation.vue'
 import { activePlot, currentDay, refreshHealth, refreshPlots, refreshProfile, workspace } from './data'
 
@@ -15,7 +15,6 @@ const navigation = [
   { path: '/lab', label: 'AI 实验室', shortLabel: 'AI 实验室', Icon: Activity },
   { path: '/assistant', label: 'AI 农业问答', shortLabel: 'AI 问答', Icon: MessageSquare },
   { path: '/knowledge', label: '农业知识库', shortLabel: '知识库', Icon: BookOpen },
-  { path: '/history', label: '预测记录', Icon: History },
   { path: '/account', label: '用户中心', Icon: UserRound },
 ]
 const name = computed(() => workspace.profile?.user?.nickname || '体验访客')
