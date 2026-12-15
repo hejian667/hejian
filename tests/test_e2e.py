@@ -6,7 +6,6 @@ import io
 import json
 import socket
 import sys
-from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +13,7 @@ import pytest
 import torch
 from fastapi.testclient import TestClient
 from PIL import Image
+from api_test_support import app_test_lifespan, login_test_admin, make_test_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -97,17 +97,16 @@ def offline_client(tmp_path, monkeypatch):
     monkeypatch.setattr(disease_service, "CLASSES_PATH", classes_path)
 
     yield_model = load_model(DEFAULT_YIELD_MODEL_PATH)
-    app = create_app()
-    settings = Settings(_env_file=None)
+    settings = make_test_settings(tmp_path)
 
-    @asynccontextmanager
-    async def local_lifespan(test_app):
+    def setup(test_app, _factory):
         test_app.state.settings = settings
         test_app.state.models = SimpleNamespace(yield_model=yield_model)
-        yield
 
-    app.router.lifespan_context = local_lifespan
+    app = create_app()
+    app.router.lifespan_context = app_test_lifespan(settings, setup=setup)
     with TestClient(app) as client:
+        login_test_admin(client, settings)
         yield client, yield_model, _encoded_leaf(), outbound_attempts
 
 

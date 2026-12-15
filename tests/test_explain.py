@@ -1,10 +1,10 @@
 import sys
-from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from api_test_support import app_test_lifespan, login_test_admin, make_test_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -17,22 +17,21 @@ from app.services import optimize_service
 
 
 @pytest.fixture
-def client():
+def client(tmp_path):
     model = load_model(DEFAULT_YIELD_MODEL_PATH)
     crop = model.crops[0]
     ranges = model.info["training_ranges_by_crop"][crop]
     features = {"crop": crop}
     for name, (low, high) in ranges.items():
         features[name] = (low + high) / 2
-    app = create_app()
+    settings = make_test_settings(tmp_path)
 
-    @asynccontextmanager
-    async def test_lifespan(test_app):
+    def setup(test_app, _factory):
         test_app.state.models = SimpleNamespace(yield_model=model)
-        yield
-
-    app.router.lifespan_context = test_lifespan
+    app = create_app()
+    app.router.lifespan_context = app_test_lifespan(settings, setup=setup)
     with TestClient(app) as test_client:
+        login_test_admin(test_client, settings)
         yield test_client, features, ranges
 
 

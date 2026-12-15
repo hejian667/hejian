@@ -2,11 +2,11 @@ import hashlib
 import json
 import socket
 import sys
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from api_test_support import app_test_lifespan, login_test_admin, make_test_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -19,15 +19,12 @@ from backend.app.main import create_app
 
 
 @pytest.fixture
-def client():
+def client(tmp_path):
+    settings = make_test_settings(tmp_path)
     app = create_app()
-
-    @asynccontextmanager
-    async def empty_lifespan(_app):
-        yield
-
-    app.router.lifespan_context = empty_lifespan
+    app.router.lifespan_context = app_test_lifespan(settings)
     with TestClient(app) as test_client:
+        login_test_admin(test_client, settings)
         yield test_client
 
 

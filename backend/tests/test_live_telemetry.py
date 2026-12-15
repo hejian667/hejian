@@ -7,8 +7,10 @@ from fastapi.testclient import TestClient
 
 from backend.app import telemetry as service
 from backend.app.config import Settings
-from backend.app.main import create_app
+from backend.app.database import open_database
+from backend.app.main import create_app, initialize_admin
 from backend.app.schemas import MqttPacket, Reading
+from api_test_support import login_test_admin, make_test_settings
 
 
 class DemoClock(datetime):
@@ -43,22 +45,29 @@ def test_influx_write_preserves_sample_timestamp(monkeypatch):
 
 @asynccontextmanager
 async def run_telemetry(app, settings):
+    engine, factory = open_database(settings)
+    app.state.db = factory
+    app.state.settings = settings
+    initialize_admin(factory, settings)
     telemetry = service.Telemetry(settings)
     telemetry.start()
-    app.state.settings = settings
     app.state.telemetry = telemetry
     try:
         yield
     finally:
         telemetry.close()
+        engine.dispose()
 
 
-def test_simulated_socket_requires_no_mqtt_or_influx(monkeypatch):
+def test_simulated_socket_requires_no_mqtt_or_influx(monkeypatch, tmp_path):
     monkeypatch.setattr(service, "datetime", DemoClock)
     app = create_app()
-    settings = Settings(_env_file=None, mqtt_host="", influx_url="", influx_token="", alert_thresholds={})
+    settings = make_test_settings(
+        tmp_path, mqtt_host="", influx_url="", influx_token="", alert_thresholds={},
+    )
     app.router.lifespan_context = lambda app: run_telemetry(app, settings)
     with TestClient(app) as client:
+        login_test_admin(client, settings)
         with client.websocket_connect("/api/monitor/stream") as socket:
             envelope = socket.receive_json()
             assert envelope == client.get("/api/monitor").json()
@@ -92,13 +101,14 @@ def test_simulated_socket_requires_no_mqtt_or_influx(monkeypatch):
         assert client.get("/api/simulation?count=1001").status_code == 422
 
 
-def test_simulated_monitor_scenarios_trigger_and_clear_alerts(monkeypatch):
+def test_simulated_monitor_scenarios_trigger_and_clear_alerts(monkeypatch, tmp_path):
     monkeypatch.setattr(service, "datetime", DemoClock)
     app = create_app()
-    settings = Settings(_env_file=None)
+    settings = make_test_settings(tmp_path)
     app.router.lifespan_context = lambda app: run_telemetry(app, settings)
 
     with TestClient(app) as client:
+        login_test_admin(client, settings)
         for scenario, high in [("heat", True), ("normal", False)]:
             query = f"?mode=simulated&scenario={scenario}&hours=1"
             with client.websocket_connect("/api/monitor/stream" + query) as socket:
@@ -118,7 +128,7 @@ def test_simulated_monitor_scenarios_trigger_and_clear_alerts(monkeypatch):
         assert client.get("/api/monitor?mode=simulated&scenario=unknown").status_code == 422
 
 
-def test_socket_promotes_only_persisted_fresh_samples_and_falls_back_on_timeout(monkeypatch):
+def test_socket_promotes_only_persisted_fresh_samples_and_falls_back_on_timeout(monkeypatch, tmp_path):
     class MemoryStore:
         def __init__(self, _settings):
             self.packets = []
@@ -147,7 +157,8 @@ def test_socket_promotes_only_persisted_fresh_samples_and_falls_back_on_timeout(
     monkeypatch.setattr(service, "datetime", DemoClock)
     monkeypatch.setattr(service, "time", lambda: 4.95)  # 测试仍定期检查超时，缩短等待。
     now = DemoClock.current
-    settings = Settings(
+    settings = make_test_settings(
+        tmp_path,
         mqtt_host="localhost", mqtt_username="test-relay",
         mqtt_password="relay-test-password-only", mqtt_device_password="device-test-password-only",
         emqx_dashboard_password="dashboard-test-password-only",
@@ -160,6 +171,7 @@ def test_socket_promotes_only_persisted_fresh_samples_and_falls_back_on_timeout(
     values = dict(temperature=34.0, humidity=72.0, ph=5.2, nitrogen=82, phosphorus=48, potassium=160)
 
     with TestClient(app) as client:
+        login_test_admin(client, settings)
         telemetry = app.state.telemetry
 
         def deliver(sampled_at, readings=values, device="esp32-01"):
