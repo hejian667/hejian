@@ -46,9 +46,9 @@ try {
         Select-Object OwningProcess, LocalPort -Unique
 
     foreach ($listener in $listeners) {
-        $processId = $listener.OwningProcess
+        $listenerProcessIdentifier = $listener.OwningProcess
         $process = Get-CimInstance -ClassName Win32_Process `
-            -Filter "ProcessId = $processId" -ErrorAction SilentlyContinue
+            -Filter "ProcessId = $listenerProcessIdentifier" -ErrorAction SilentlyContinue
         if (-not $process) {
             continue
         }
@@ -74,28 +74,53 @@ try {
                     # the project virtual environment launched its matching parent process.
                     Stop-Process -Id ([int]$parent.ProcessId) -Force -ErrorAction Stop
                     $stopped.Add([int]$parent.ProcessId)
-                    Stop-Process -Id ([int]$processId) -Force -ErrorAction SilentlyContinue
-                    $stopped.Add([int]$processId)
+                    Stop-Process -Id ([int]$listenerProcessIdentifier) -Force -ErrorAction SilentlyContinue
+                    $stopped.Add([int]$listenerProcessIdentifier)
                     continue
                 }
             }
         }
 
         if (-not ($isProjectPython -and $isPlatformServer -and $isListeningOnExpectedPort)) {
-            $skipped.Add([int]$processId)
+            $skipped.Add([int]$listenerProcessIdentifier)
             continue
         }
 
-        Stop-Process -Id ([int]$processId) -Force -ErrorAction Stop
-        $stopped.Add([int]$processId)
+        Stop-Process -Id ([int]$listenerProcessIdentifier) -Force -ErrorAction Stop
+        $stopped.Add([int]$listenerProcessIdentifier)
+    }
+
+    $localServicesScript = Join-Path $PSScriptRoot "stop-local-services.ps1"
+    $serviceMessages = @()
+    $serviceShutdownError = ""
+    if (Test-Path -LiteralPath $localServicesScript -PathType Leaf) {
+        try {
+            $serviceMessages = @(& $localServicesScript)
+        } catch {
+            $serviceShutdownError = $_.Exception.Message
+        }
+    }
+
+    $serviceSummary = if ($serviceMessages.Count -gt 0) {
+        " " + ($serviceMessages -join " ")
+    } else {
+        ""
+    }
+    if ($serviceShutdownError) {
+        $serviceSummary += " 本地服务未能全部关闭：$serviceShutdownError"
     }
 
     if ($stopped.Count -gt 0) {
-        Show-StopMessage "禾见平台已关闭。"
+        Show-StopMessage "禾见平台已关闭。$serviceSummary"
     } elseif ($skipped.Count -gt 0) {
-        Show-StopMessage "指定端口正在运行其他程序，未关闭这些程序。"
+        Show-StopMessage "指定端口正在运行其他程序，未关闭这些程序。$serviceSummary"
+    } elseif ($serviceSummary) {
+        Show-StopMessage "禾见平台当前没有运行。$serviceSummary"
     } else {
         Show-StopMessage "禾见平台当前没有运行。"
+    }
+    if ($serviceShutdownError) {
+        exit 1
     }
 } catch {
     Show-StopMessage "关闭平台时发生错误。$($_.Exception.Message)"

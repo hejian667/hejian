@@ -85,6 +85,8 @@
 - Node.js 20.19–20.x 或 22.12 及以上版本。
 - 本地开发使用 SQLite 和预置模型。
 
+完整依赖清单见[运行环境要求](docs/environment-requirements.md)。新电脑的 Windows 安装步骤见[本地环境配置教程](docs/windows-local-environment-setup.md)。
+
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-platform.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-platform.ps1
@@ -92,7 +94,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-platform
 
 从旧电脑复制项目时，给安装命令加 `-RebuildPython`。安装脚本会把旧 `.venv` 备份到 `.runtime`，再在当前路径重建。若要指定某个 Python，给安装命令加 `-Python "D:\Python\python.exe"`。日常使用只需运行启动脚本，它会打开浏览器。`-NoBrowser` 会打印实际访问地址。
 
-桌面上有「关闭禾见智慧农业预测平台」快捷方式，可一键关闭项目启动的本地网页服务。也可运行 `scripts\stop-platform.ps1`。脚本只关闭由本项目虚拟环境启动的平台进程。
+桌面上有「关闭禾见智慧农业预测平台」快捷方式，可关闭由项目启动的平台和本机遥测服务。也可运行 `scripts\stop-platform.ps1`。本机原先已运行的服务会保留。
 
 监测页支持 MQTT 硬件读数和 ESP32 BLE 实时读数。零配置启动时会显示等待设备上报状态，不会填入生成的传感器读数。需要演示平台数据链路时，可按下方说明运行独立 MQTT 模拟器。FastAPI OpenAPI 文档位于 `/docs`。
 
@@ -110,14 +112,13 @@ $lanRange = Read-Host "局域网 CIDR"
 .\scripts\configure-local-lan-services.ps1 -BrokerAddress $brokerAddress -LanRange $lanRange
 ```
 
-之后启动本地数据库和平台：
+之后启动平台。启动脚本会按 `.env.local` 自动启动项目管理的本机 InfluxDB 和 Mosquitto：
 
 ```powershell
-.\scripts\start-local-influxdb.ps1
 .\scripts\start-platform.ps1
 ```
 
-本机 InfluxDB 数据保存在 `.runtime\influxdb`。首次启动后，在 `http://127.0.0.1:8086` 完成 InfluxDB 初始化，并将生成的令牌填入被 Git 忽略的 `.env.local`。Mosquitto 密码文件和运行数据保存在安装目录下的 `local-data` 文件夹。本地连接信息只写入被 Git 忽略的 `.env.local` 和 `firmware/include/secrets.h`。修改固件连接设置后，需要重新编译并上传 ESP32。
+首次初始化 InfluxDB 时，单独运行 `.\scripts\start-local-influxdb.ps1`，访问 `http://127.0.0.1:8086` 完成设置，并把生成的 Token 写入被 Git 忽略的 `.env.local`。本机 InfluxDB 数据保存在 `.runtime\influxdb`。Mosquitto 密码文件和运行数据保存在安装目录下的 `local-data` 文件夹。本地连接信息只写入被 Git 忽略的 `.env.local` 和 `firmware/include/secrets.h`。运行 `.\scripts\stop-platform.ps1` 会先关闭后端，再停止由禾见启动的本机服务。修改固件连接设置后，需要重新编译并上传 ESP32。
 
 ### 管理员初始化与账号管理
 
