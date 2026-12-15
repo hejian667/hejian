@@ -40,14 +40,17 @@ async def diagnose_leaf(file: UploadFile | None = File(default=None)) -> dict:
             if isinstance(error, FileNotFoundError):
                 raise HTTPException(status_code=503, detail="模型未就绪，请先训练并安装本地病害模型") from error
             raise HTTPException(status_code=400, detail=str(error)) from error
-        try:
-            label = disease_service.label_name(result["top3"][0]["label"])
-            result["prescription"] = rag_service.answer(
-                f"本地叶片初筛（待复核）：{label}。后续如何管理？",
-                top_k=3,
-            )
-        except Exception as error:
-            logger.warning("病害识别完成，但本地防治知识检索暂不可用 (%s)", type(error).__name__)
+        if result["top3"]:
+            try:
+                label = disease_service.label_name(result["top3"][0]["label"])
+                result["prescription"] = rag_service.answer(
+                    f"本地叶片初筛（待复核）：{label}。后续如何管理？",
+                    top_k=3,
+                )
+            except Exception as error:
+                logger.warning("病害识别完成，但本地防治知识检索暂不可用 (%s)", type(error).__name__)
+                result["prescription"] = None
+        else:
             result["prescription"] = None
         return result
     finally:

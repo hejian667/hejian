@@ -114,17 +114,31 @@ let timeObserver
 let originalURLToRevoke = ''
 
 const cropOptions = computed(() => predictionModel.value?.yield_crops ?? [])
-const diseaseHeatmap = computed(() => diagnosis.value?.heatmap_base64
-  ? `data:image/jpeg;base64,${diagnosis.value.heatmap_base64}` : '')
+const diseaseHeatmap = computed(() => {
+  const image = diagnosis.value?.visualization_base64 || diagnosis.value?.heatmap_base64
+  return image ? `data:image/jpeg;base64,${image}` : ''
+})
+const detectionDiagnosis = computed(() => diagnosis.value?.model_type === 'detection')
 const diseaseLabelTranslations = {
   'Pepper,_bell___Bacterial_spot': '甜椒细菌性斑点病',
   'Tomato___Late_blight': '番茄晚疫病',
   'Tomato___Early_blight': '番茄早疫病',
+  'Bacterial Spot': '番茄细菌性斑点病',
+  'Early Blight': '番茄早疫病',
+  'Late Blight': '番茄晚疫病',
+  'Leaf Mold': '番茄叶霉病',
+  'Mosaic Virus': '番茄花叶病毒病',
+  Septoria: '番茄斑枯病',
+  'Spider Mites': '番茄叶螨危害',
+  'Yellow Leaf Curl Virus': '番茄黄化曲叶病毒病',
 }
 function diseaseLabel(label) {
   return diseaseLabelTranslations[label] ?? label.replaceAll('___', ' · ').replaceAll('_', ' ')
 }
-const topLabel = computed(() => diseaseLabel(diagnosis.value?.top3?.[0]?.label ?? ''))
+const topLabel = computed(() => {
+  if (detectionDiagnosis.value && !diagnosis.value?.top3?.length) return '未检出已训练的病害类别'
+  return diseaseLabel(diagnosis.value?.top3?.[0]?.label ?? '')
+})
 const severityClass = computed(() => ({
   轻: 'severity-light',
   中: 'severity-medium',
@@ -197,7 +211,7 @@ async function diagnose() {
   } catch (error) {
     if (!life.signal.aborted) {
       diseaseError.value = error.status === 503
-        ? '本地病害模型未就绪。请先安装训练完成的权重；上传图片仍保留在左侧供演示说明。'
+        ? '本地病害模型未就绪。请确认 YOLO 权重文件和后端依赖已安装。'
         : error.name === 'TimeoutError' ? '诊断请求超时，请重试。' : error.message
     }
   } finally {
@@ -560,7 +574,7 @@ onUnmounted(() => {
     <section class="panel lab-section" aria-labelledby="disease-title">
       <div class="lab-heading">
         <div class="lab-title-icon"><ImagePlus :size="19" /></div>
-        <div><h2 id="disease-title">叶片病害识别</h2><p>本地 PyTorch CPU 推理 · Grad-CAM 关注区域</p></div>
+        <div><h2 id="disease-title">叶片病害识别</h2><p>本地 PyTorch CPU 推理 · YOLOv8n 病害检测</p></div>
       </div>
       <input ref="diseaseInput" class="visually-hidden" type="file" accept="image/*" @change="readFile">
       <div class="disease-grid">
@@ -578,25 +592,43 @@ onUnmounted(() => {
           </div>
         </article>
         <article class="image-column">
-          <div class="image-column-heading"><strong>Grad-CAM 热力图</strong><span v-if="diagnosisMs != null">{{ diagnosisMs }} ms</span></div>
+          <div class="image-column-heading">
+            <strong>{{ detectionDiagnosis ? '病害检测框' : 'Grad-CAM 热力图' }}</strong>
+            <span v-if="diagnosisMs != null">{{ diagnosisMs }} ms</span>
+          </div>
           <div class="disease-image-frame heatmap-frame">
-            <img v-if="diseaseHeatmap" :src="diseaseHeatmap" alt="Grad-CAM 病斑关注热力图叠图">
+            <img v-if="diseaseHeatmap" :src="diseaseHeatmap"
+              :alt="detectionDiagnosis ? 'YOLOv8n 病害检测框叠图' : 'Grad-CAM 病斑关注热力图叠图'">
             <img v-else :src="placeholderImage" alt="热力图待生成的叶片占位图" class="placeholder-muted">
-            <div v-if="!diseaseHeatmap" class="image-hint">模型就绪后显示热力图叠加结果</div>
+            <div v-if="!diseaseHeatmap" class="image-hint">
+              {{ detectionDiagnosis ? '模型就绪后显示病害检测框' : '模型就绪后显示热力图叠加结果' }}
+            </div>
           </div>
           <p v-if="diseaseError" class="form-error" role="alert">{{ diseaseError }}</p>
           <p v-else-if="diagnosis" class="diagnosis-summary">
-            初步识别 <strong>{{ topLabel }}</strong>
-            <span class="severity-badge" :class="severityClass">关注热区参考：{{ diagnosis.severity }}</span>
-            · Grad-CAM 热区占比 {{ (diagnosis.lesion_ratio * 100).toFixed(1) }}%
-            <small class="diagnosis-limitation">热力图反映模型关注区域，不代表真实病斑面积或田间发病程度，请结合现场观察。</small>
+            <template v-if="detectionDiagnosis">
+              <template v-if="diagnosis.top3?.length">
+                检出 {{ diagnosis.detections?.length ?? diagnosis.top3.length }} 个候选框，主要类别为
+                <strong>{{ topLabel }}</strong>，最高置信度 {{ (diagnosis.top3[0].prob * 100).toFixed(1) }}%。
+              </template>
+              <template v-else>未检出模型已训练的番茄病害类别。</template>
+              <small class="diagnosis-limitation">
+                模型只识别番茄数据集中的 8 类病害。未检出不代表植株健康，检测框也不代表真实病斑面积或病情轻重。
+              </small>
+            </template>
+            <template v-else>
+              初步识别 <strong>{{ topLabel }}</strong>
+              <span class="severity-badge" :class="severityClass">关注热区参考：{{ diagnosis.severity }}</span>
+              · Grad-CAM 热区占比 {{ (diagnosis.lesion_ratio * 100).toFixed(1) }}%
+              <small class="diagnosis-limitation">热力图反映模型关注区域，不代表真实病斑面积或田间发病程度，请结合现场观察。</small>
+            </template>
           </p>
           <div v-else class="diagnosis-summary muted-summary">诊断结果将在此显示。</div>
         </article>
       </div>
       <div v-if="diagnosis" class="diagnosis-details">
         <div class="top3-list">
-          <h3>Top-3 病害概率</h3>
+          <h3>{{ detectionDiagnosis ? '病害类别检测置信度' : 'Top-3 病害概率' }}</h3>
           <div v-for="item in diagnosis.top3" :key="item.label" class="top3-row">
             <span>{{ diseaseLabel(item.label) }}</span>
             <div class="probability-track"><i :style="{ width: `${item.prob * 100}%` }"></i></div>

@@ -16,15 +16,7 @@ log = logging.getLogger(__name__)
 _SETTINGS = Settings()
 MODEL_PATH = _SETTINGS.local_llm_model_path
 REQUESTED_DEVICE = _SETTINGS.local_llm_device
-# Keep existing offline installations working until the new export is downloaded.
-if "local_llm_model_path" not in _SETTINGS.model_fields_set and not MODEL_PATH.exists():
-    legacy_path = MODEL_PATH.with_name("qwen2.5-1.5b-instruct-int4-ov")
-    if legacy_path.is_dir():
-        MODEL_PATH = legacy_path
-MODEL_NAME = {
-    "qwen3.5-0.8b-int4-ov": "Qwen3.5 0.8B INT4",
-    "qwen2.5-1.5b-instruct-int4-ov": "Qwen2.5-1.5B-Instruct INT4",
-}.get(MODEL_PATH.name, MODEL_PATH.name)
+MODEL_NAME = "Qwen/Qwen3.5-0.8B (OpenVINO INT4)"
 MAX_NEW_TOKENS = 256
 
 _PIPELINE = None
@@ -33,6 +25,26 @@ _ACTIVE_DEVICE: str | None = None
 _DEVICE_FALLBACK_REASON: str | None = None
 _PIPELINE_LOCK = threading.Lock()
 _INFERENCE_LOCK = threading.Lock()
+
+
+def _gpu_devices(core) -> list[str]:
+    devices = [
+        device for device in core.available_devices
+        if device == "GPU" or device.startswith("GPU.")
+    ]
+
+    def priority(device: str) -> tuple[int, str]:
+        try:
+            full_name = str(core.get_property(device, "FULL_DEVICE_NAME")).upper()
+        except Exception:
+            full_name = ""
+        return (0 if "NVIDIA" in full_name else 1, device)
+
+    return sorted(devices, key=priority)
+
+
+def _is_accelerator_device(device: str | None) -> bool:
+    return device == "NPU" or device == "GPU" or bool(device and device.startswith("GPU."))
 
 
 def _model_ready() -> bool:
@@ -91,7 +103,9 @@ def _load_pipeline(*, force_cpu: bool = False):
                 "本地问答运行时未安装，请按 backend/requirements.txt 安装依赖"
             ) from error
 
-        available_devices = ov.Core().available_devices
+        core = ov.Core()
+        available_devices = core.available_devices
+        gpu_devices = _gpu_devices(core)
         candidates: list[str] = []
         if force_cpu:
             candidates.append("CPU")
@@ -99,9 +113,9 @@ def _load_pipeline(*, force_cpu: bool = False):
             candidates.append("CPU")
         else:
             preference = {
-                "GPU": ("GPU", "CPU"),
-                "NPU": ("NPU", "GPU", "CPU"),
-                "AUTO": ("GPU", "NPU", "CPU"),
+                "GPU": (*gpu_devices, "CPU"),
+                "NPU": ("NPU", *gpu_devices, "CPU"),
+                "AUTO": (*gpu_devices, "NPU", "CPU"),
             }[REQUESTED_DEVICE]
             candidates.extend(device for device in preference if device in available_devices)
             if "CPU" not in candidates:
@@ -110,7 +124,7 @@ def _load_pipeline(*, force_cpu: bool = False):
                 _DEVICE_FALLBACK_REASON = (
                     "OpenVINO 未检测到 NPU"
                 )
-            elif REQUESTED_DEVICE == "GPU" and "GPU" not in available_devices:
+            elif REQUESTED_DEVICE == "GPU" and not gpu_devices:
                 _DEVICE_FALLBACK_REASON = "OpenVINO 未检测到 GPU，已回退到 CPU"
 
         last_error: Exception | None = None
@@ -124,7 +138,10 @@ def _load_pipeline(*, force_cpu: bool = False):
                     _PIPELINE = ov_genai.LLMPipeline(str(MODEL_PATH), device)
                     _PIPELINE_KIND = "llm"
                 _ACTIVE_DEVICE = device
-                if device == REQUESTED_DEVICE or (REQUESTED_DEVICE == "AUTO" and device == "GPU"):
+                preferred_gpu = gpu_devices[0] if gpu_devices else None
+                if device == REQUESTED_DEVICE or (
+                    REQUESTED_DEVICE in {"GPU", "AUTO"} and device == preferred_gpu
+                ):
                     _DEVICE_FALLBACK_REASON = None
                 elif device == "CPU" and not _DEVICE_FALLBACK_REASON:
                     _DEVICE_FALLBACK_REASON = "加速设备不可用，当前使用 CPU"
@@ -134,12 +151,13 @@ def _load_pipeline(*, force_cpu: bool = False):
                 _PIPELINE = None
                 _PIPELINE_KIND = None
                 last_error = error
-                if device in {"NPU", "GPU"}:
+                if _is_accelerator_device(device):
                     _DEVICE_FALLBACK_REASON = f"{device} 加载失败，已切换设备"
                 log.warning(
-                    "OpenVINO %s 加载本地问答模型失败 (%s)",
+                    "OpenVINO %s 加载本地问答模型失败 (%s): %s",
                     device,
                     type(error).__name__,
+                    error,
                 )
         if last_error is not None:
             _DEVICE_FALLBACK_REASON = "本地模型未能在目标设备或 CPU 上加载"
@@ -168,7 +186,7 @@ def generate(prompt: str, *, max_new_tokens: int = MAX_NEW_TOKENS) -> str:
         try:
             result = run_generation(pipeline)
         except Exception:
-            if _ACTIVE_DEVICE not in {"NPU", "GPU"} or REQUESTED_DEVICE == "CPU":
+            if not _is_accelerator_device(_ACTIVE_DEVICE) or REQUESTED_DEVICE == "CPU":
                 raise
             failed_device = _ACTIVE_DEVICE
             log.warning("%s 首次生成失败，尝试在 CPU 上重新运行本地模型", failed_device)

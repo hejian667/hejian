@@ -7,8 +7,12 @@ const props = defineProps({
   demo: Boolean,
 })
 defineEmits(['preview'])
-const heatmap = computed(() => props.diagnosis.heatmap_base64
-  ? `data:image/jpeg;base64,${props.diagnosis.heatmap_base64}` : '')
+const visualization = computed(() => {
+  const image = props.diagnosis.visualization_base64 || props.diagnosis.heatmap_base64
+  return image ? `data:image/jpeg;base64,${image}` : ''
+})
+const isDetection = computed(() => props.diagnosis.model_type === 'detection')
+const visualizationTitle = computed(() => isDetection.value ? '病害检测框' : 'Grad-CAM 关注区域')
 
 const controlSections = [
   { key: 'agricultural_control', title: '农业防治' },
@@ -24,13 +28,13 @@ const controlSections = [
       <strong>{{ diagnosis.top3?.[0]?.name || diagnosis.suspect }}</strong>
     </div>
     <div v-if="diagnosis.top3?.length" class="leaf-results">
-      <button v-if="heatmap" type="button" class="heatmap" title="放大 Grad-CAM 热力图"
-        aria-label="放大 Grad-CAM 热力图" @click="$emit('preview', heatmap)">
-        <img :src="heatmap" alt="Grad-CAM 关注区域叠图" width="128" height="128" loading="lazy">
+      <button v-if="visualization" type="button" class="heatmap" :title="`放大${visualizationTitle}`"
+        :aria-label="`放大${visualizationTitle}`" @click="$emit('preview', visualization)">
+        <img :src="visualization" :alt="`${visualizationTitle}叠图`" width="128" height="128" loading="lazy">
         <ZoomIn :size="18" />
       </button>
       <div class="ranking">
-        <h3>MobileNetV3 · Top-3</h3>
+        <h3>{{ isDetection ? 'YOLOv8n · 检测置信度' : 'MobileNetV3 · Top-3' }}</h3>
         <ol>
           <li v-for="candidate in diagnosis.top3" :key="candidate.label">
             <span :title="candidate.label">{{ candidate.name }}</span>
@@ -38,7 +42,8 @@ const controlSections = [
             <div class="score" aria-hidden="true"><i :style="{ width: `${candidate.prob * 100}%` }"></i></div>
           </li>
         </ol>
-        <small>分数仅在前三类内归一化，不能作为确诊概率。</small>
+        <small v-if="isDetection">显示各类别最高检测框的置信度，不代表患病概率。</small>
+        <small v-else>分数仅在前三类内归一化，不能作为确诊概率。</small>
       </div>
     </div>
     <dl v-else class="diagnosis-metrics">

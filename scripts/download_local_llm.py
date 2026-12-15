@@ -1,4 +1,4 @@
-"""Download the pinned Qwen3.5 0.8B INT4 OpenVINO model for offline use."""
+"""Download the official OpenVINO INT4 export of Qwen/Qwen3.5-0.8B."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
 
 from huggingface_hub import snapshot_download
 
+SOURCE_MODEL_ID = "Qwen/Qwen3.5-0.8B"
 MODEL_REPOSITORY = "OpenVINO/Qwen3.5-0.8B-int4-ov"
 MODEL_REVISION = "c509b52e248feaa93aaeb51adf4f340b43422aee"
 MODEL_DIRECTORY = ROOT / "models" / "qwen3.5-0.8b-int4-ov"
@@ -52,7 +53,8 @@ def main() -> int:
         item.stat().st_size for item in MODEL_DIRECTORY.rglob("*")
         if item.is_file() and ".cache" not in item.parts
     )
-    print(f"模型仓库：{MODEL_REPOSITORY}@{MODEL_REVISION}")
+    print(f"原始模型：{SOURCE_MODEL_ID}")
+    print(f"OpenVINO INT4 导出：{MODEL_REPOSITORY}@{MODEL_REVISION}")
     print(f"模型目录：{MODEL_DIRECTORY}")
     print(f"模型文件总大小：{total_bytes} bytes")
     return 0

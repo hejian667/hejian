@@ -315,7 +315,7 @@ onUnmounted(() => {
               <span>
                 <strong>试用番茄叶片样例</strong>
                 <small v-if="status?.leaf_model_ready === false">叶片模型未就绪 · 采用样例原始标注</small>
-                <small v-else>本机叶片初筛 · Grad-CAM 热力图</small>
+                <small v-else>本机番茄病害检测 · 检测框定位</small>
               </span>
               <ChevronRight :size="16" />
             </button>
@@ -353,7 +353,7 @@ onUnmounted(() => {
                   <div class="assistant-bubble" :data-mode="turn.reply.mode">
                     <p>{{ turn.reply.text }}</p>
                     <DiagnosisCard v-if="turn.reply.diagnosis" :diagnosis="turn.reply.diagnosis" :demo="turn.reply.mode === 'demo'"
-                      @preview="showPhoto($event, 'Grad-CAM 关注区域')" />
+                      @preview="showPhoto($event, turn.reply.diagnosis.model_type === 'detection' ? '病害检测框' : 'Grad-CAM 关注区域')" />
                     <KnowledgeSources v-if="turn.reply.sources?.length" :sources="turn.reply.sources" />
                   </div>
                 </div>

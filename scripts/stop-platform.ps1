@@ -5,6 +5,7 @@
 $ErrorActionPreference = "Stop"
 $projectRoot = (Get-Item -LiteralPath (Join-Path $PSScriptRoot "..")).FullName
 $python = [IO.Path]::GetFullPath((Join-Path $projectRoot ".venv\Scripts\python.exe"))
+$runtimePythonRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot ".runtime\python")).TrimEnd("\") + "\"
 $ports = @(8000..8010) + 8870
 
 function Show-StopMessage {
@@ -54,10 +55,19 @@ try {
         }
 
         $commandLine = [string]$process.CommandLine
-        $pythonArgument = '(?i)^"' + [regex]::Escape($python) + '"(?:\s|$)'
+        $executablePath = [string]$process.ExecutablePath
+        $isProjectVenvPython = [string]::Equals(
+            $executablePath,
+            $python,
+            [StringComparison]::OrdinalIgnoreCase
+        )
+        $isProjectRuntimePython = $executablePath.StartsWith(
+            $runtimePythonRoot,
+            [StringComparison]::OrdinalIgnoreCase
+        ) -and [IO.Path]::GetFileName($executablePath) -ieq "python.exe"
         $portArgument = '(?i)(?:^|\s)--port(?:=|\s+)["'']?' +
             [regex]::Escape([string]$listener.LocalPort) + '(?:["'']?(?:\s|$))'
-        $isProjectPython = $commandLine -match $pythonArgument
+        $isProjectPython = $isProjectVenvPython -or $isProjectRuntimePython
         $isPlatformServer = $commandLine -match '(?i)(?:^|\s)-m\s+uvicorn\s+backend\.app\.main:app(?:\s|$)'
         $isListeningOnExpectedPort = $commandLine -match $portArgument
 
