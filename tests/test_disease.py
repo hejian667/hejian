@@ -2,7 +2,6 @@ import base64
 import io
 import json
 import sys
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -10,6 +9,7 @@ import timm
 import torch
 from fastapi.testclient import TestClient
 from PIL import Image
+from api_test_support import app_test_lifespan, login_test_admin, make_test_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -38,14 +38,11 @@ def disease_client(tmp_path, monkeypatch):
     monkeypatch.setattr(disease_service, "CLASSES_PATH", classes_path)
     monkeypatch.setattr(disease_service, "_MODEL", None)
     monkeypatch.setattr(disease_service, "_CLASSES", None)
+    settings = make_test_settings(tmp_path)
     app = create_app()
-
-    @asynccontextmanager
-    async def empty_lifespan(_app):
-        yield
-
-    app.router.lifespan_context = empty_lifespan
+    app.router.lifespan_context = app_test_lifespan(settings)
     with TestClient(app) as client:
+        login_test_admin(client, settings)
         yield client
 
 
@@ -71,14 +68,11 @@ def test_missing_model_returns_service_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(disease_service, "CLASSES_PATH", tmp_path / "missing-classes.json")
     monkeypatch.setattr(disease_service, "_MODEL", None)
     monkeypatch.setattr(disease_service, "_CLASSES", None)
+    settings = make_test_settings(tmp_path)
     app = create_app()
-
-    @asynccontextmanager
-    async def empty_lifespan(_app):
-        yield
-
-    app.router.lifespan_context = empty_lifespan
+    app.router.lifespan_context = app_test_lifespan(settings)
     with TestClient(app) as client:
+        login_test_admin(client, settings)
         response = client.post(
             "/api/v2/diagnose",
             files={"file": ("leaf.jpg", _sample_image(), "image/jpeg")},

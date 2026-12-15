@@ -103,6 +103,7 @@ def jpeg_upload():
 
 def test_knowledge_search_and_sourced_replies_are_saved(make_client):
     with make_client(assistant_mode="demo") as client:
+        register(client, "knowledge-user")
         library = client.get("/api/knowledge").json()["data"]["items"]
         assert len(library) >= 15
         assert all(entry["scope"] and entry["sources"] for entry in library)
@@ -112,7 +113,6 @@ def test_knowledge_search_and_sourced_replies_are_saved(make_client):
         assert client.get("/api/knowledge", params={"q": "火星上的停车位"}).json()["data"]["items"] == []
         assert client.get("/api/knowledge", params={"q": "水" * 161}).status_code == 422
 
-        register(client, "knowledge-user")
         first = send(client, text="水稻怎样灌溉？")
         reply = first["turn"]["reply"]
         assert reply["mode"] == "local"
@@ -242,6 +242,10 @@ def test_legacy_cloud_settings_never_leave_the_local_chat(make_client):
 
 def test_demo_history_photos_and_date_filters_are_account_scoped(make_client):
     with make_client(assistant_mode="demo") as client:
+        login = client.post("/api/auth/login", json={
+            "email": "admin@example.test", "password": "assistant-admin-passphrase",
+        })
+        assert login.status_code == 200, login.text
         status = client.get("/api/assistant/status").json()["data"]
         assert status["mode"] in {"local", "knowledge"}
         assert isinstance(status["model_ready"], bool)
@@ -252,6 +256,7 @@ def test_demo_history_photos_and_date_filters_are_account_scoped(make_client):
             assert status["active_device"] in {"NPU", "GPU", "CPU"}
         if status["model_ready"]:
             assert status["requested_device"] in {"NPU", "GPU", "CPU", "AUTO"}
+        client.post("/api/auth/logout")
         assert client.get("/api/assistant/conversations").status_code == 401
         assert client.post("/api/assistant/turns", json={"text": "如何浇水？"}).status_code == 401
         register(client, "grower")
@@ -309,6 +314,10 @@ def test_status_reports_knowledge_fallback_after_local_runtime_failure(make_clie
         "fallback_reason": "本地模型未能在目标设备或 CPU 上加载",
     })
     with make_client() as client:
+        login = client.post("/api/auth/login", json={
+            "email": "admin@example.test", "password": "assistant-admin-passphrase",
+        })
+        assert login.status_code == 200, login.text
         status = client.get("/api/assistant/status").json()["data"]
 
     assert status["mode"] == "knowledge"

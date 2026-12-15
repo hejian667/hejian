@@ -23,6 +23,10 @@ def client(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(main, "Settings", lambda: settings)
     with TestClient(main.create_app()) as client:
+        login = client.post("/api/auth/login", json={
+            "email": "admin@example.edu", "password": "plots-admin-passphrase",
+        })
+        assert login.status_code == 200, login.text
         yield client
 
 
@@ -91,8 +95,7 @@ def test_simulated_plot_switch_prediction_export_and_archive(client):
     report = client.get(f"/api/plots/{second_id}/stats", params={"start": start, "end": end}).json()["data"]
     assert report["prediction_count"] == 1 and report["sample_count"] > report["alert_sample_count"] > 0
 
-    # 注册时，访客地块和它们的预测整体迁移到原浏览器注册的账户。
-    register(client, "park-member")
+    # The authenticated account keeps its own plots and predictions.
     assert client.delete(f"/api/plots/{second_id}").json()["data"]["archived_at"]
     assert client.get("/api/monitor", params={"plot_id": second_id}).status_code == 404
     assert client.get("/api/plots").json()["data"]["items"][1]["archived_at"]

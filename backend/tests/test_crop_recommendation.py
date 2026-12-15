@@ -3,16 +3,13 @@ from datetime import UTC, datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from backend.app import main
-from backend.app.config import Settings
 from backend.app.schemas import Reading
+from api_test_support import login_test_admin, make_test_settings
 
 
 def test_packaged_kaggle_model_handles_manual_hardware_and_simulated_inputs(monkeypatch, tmp_path):
     # 使用与部署相同的应用启动和模型加载，硬件读取替换为可设定的时序采样。
-    settings = Settings(
-        _env_file=None, runtime_dir=tmp_path, frontend_dir=tmp_path / "frontend",
-        database_url="", model_csv=None, mqtt_host="", influx_url="",
-    )
+    settings = make_test_settings(tmp_path, mqtt_host="", influx_url="")
     monkeypatch.setattr(main, "Settings", lambda: settings)
     sample = {
         "nitrogen": 24, "phosphorus": 130, "potassium": 200,
@@ -48,6 +45,7 @@ def test_packaged_kaggle_model_handles_manual_hardware_and_simulated_inputs(monk
     monkeypatch.setattr(main, "Telemetry", TestTelemetry)
     app = main.create_app()
     with TestClient(app) as client:
+        login_test_admin(client, settings)
         model = client.get("/api/model").json()["data"]
         assert model["data_origin"] == "kaggle"
         assert model["feature_order"] == ["N", "P", "K", "temperature", "humidity", "ph", "rainfall"]
@@ -125,7 +123,7 @@ def test_packaged_kaggle_model_handles_manual_hardware_and_simulated_inputs(monk
         # 第二个客户端共享应用但使用独立 Cookie，避免重跑应用生命周期。
         other = TestClient(app)
         try:
-            assert other.get(export_url).status_code == 404
+            assert other.get(export_url).status_code == 401
         finally:
             other.close()
 
