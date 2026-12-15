@@ -1,10 +1,19 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $dataDirectory = Join-Path $projectRoot ".runtime\influxdb"
+$pidFile = Join-Path $dataDirectory "influxd.pid"
+$processControlSource = Join-Path $PSScriptRoot "influxdb-process-control.cs"
+if (-not ("Hejian.InfluxDbProcessControl" -as [type])) {
+    Add-Type -Path $processControlSource
+}
 $packageRoot = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"
-$package = Get-ChildItem -LiteralPath $packageRoot -Directory -Filter "InfluxData.InfluxDB.OSS*" |
-    Select-Object -First 1
+$package = if (Test-Path -LiteralPath $packageRoot -PathType Container) {
+    Get-ChildItem -LiteralPath $packageRoot -Directory -Filter "InfluxData.InfluxDB.OSS*" |
+        Select-Object -First 1
+} else {
+    $null
+}
 $influxd = if ($package) {
     Join-Path $package.FullName "influxd.exe"
 } else {
@@ -15,16 +24,27 @@ if (-not $influxd -or -not (Test-Path -LiteralPath $influxd -PathType Leaf)) {
     throw "未找到 InfluxDB OSS。请先安装 InfluxDB 2。"
 }
 
-$listener = Get-NetTCPConnection -State Listen -LocalPort 8086 -ErrorAction SilentlyContinue |
-    Select-Object -First 1
-if ($listener) {
-    $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
-    if ($process.Name -ne "influxd.exe") {
+$listeners = @(
+    Get-NetTCPConnection -State Listen -LocalPort 8086 -ErrorAction SilentlyContinue
+)
+if ($listeners.Count -gt 0) {
+    $processIdentifiers = @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)
+    $processes = @(
+        foreach ($processIdentifier in $processIdentifiers) {
+            Get-CimInstance Win32_Process `
+                -Filter "ProcessId=$processIdentifier" -ErrorAction SilentlyContinue
+        }
+    )
+    if ($processes.Count -ne 1 -or $processes[0].Name -ne "influxd.exe") {
         throw "8086 端口已被其他程序占用，未启动 InfluxDB。"
+    }
+    if ($listeners.LocalAddress -notcontains "127.0.0.1" -or
+        @($listeners | Where-Object { $_.LocalAddress -ne "127.0.0.1" }).Count -gt 0) {
+        throw "8086 上的 InfluxDB 未监听 127.0.0.1，未接管现有进程。"
     }
 
     Write-Output "InfluxDB 已在 http://127.0.0.1:8086 运行。"
-    exit 0
+    return
 }
 
 New-Item -ItemType Directory -Path $dataDirectory -Force | Out-Null
@@ -33,18 +53,19 @@ $stderr = Join-Path $dataDirectory "stderr.log"
 $arguments = '--bolt-path "{0}" --engine-path "{1}" --http-bind-address 127.0.0.1:8086' -f `
     (Join-Path $dataDirectory "influxd.bolt"), `
     (Join-Path $dataDirectory "engine")
-$server = Start-Process `
-    -FilePath $influxd `
-    -ArgumentList $arguments `
-    -WorkingDirectory $dataDirectory `
-    -WindowStyle Hidden `
-    -RedirectStandardOutput $stdout `
-    -RedirectStandardError $stderr `
-    -PassThru
+$influxProcessIdentifier = [Hejian.InfluxDbProcessControl]::Start(
+    $influxd,
+    $arguments,
+    $dataDirectory,
+    $stdout,
+    $stderr
+)
 
 $ready = $false
 for ($attempt = 0; $attempt -lt 30; $attempt++) {
-    if ($server.HasExited) {
+    $process = Get-CimInstance Win32_Process `
+        -Filter "ProcessId=$influxProcessIdentifier" -ErrorAction SilentlyContinue
+    if (-not $process) {
         break
     }
 
@@ -60,6 +81,18 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
 }
 
 if (-not $ready) {
+    $process = Get-CimInstance Win32_Process `
+        -Filter "ProcessId=$influxProcessIdentifier" -ErrorAction SilentlyContinue
+    if ($process) {
+        [void][Hejian.InfluxDbProcessControl]::RequestStop($influxProcessIdentifier)
+        for ($attempt = 0; $attempt -lt 15; $attempt++) {
+            if (-not (Get-CimInstance Win32_Process `
+                        -Filter "ProcessId=$influxProcessIdentifier" -ErrorAction SilentlyContinue)) {
+                break
+            }
+            Start-Sleep -Seconds 1
+        }
+    }
     $details = if (Test-Path -LiteralPath $stderr) {
         (Get-Content -LiteralPath $stderr -Tail 12) -join "`r`n"
     } else {
@@ -68,4 +101,5 @@ if (-not $ready) {
     throw "InfluxDB 未能启动。`r`n$details"
 }
 
-Write-Output "InfluxDB 已在 http://127.0.0.1:8086 启动。"
+[IO.File]::WriteAllText($pidFile, [string]$influxProcessIdentifier, [Text.UTF8Encoding]::new($false))
+Write-Output "InfluxDB 已在 http://127.0.0.1:8086 启动，进程号 $influxProcessIdentifier。"

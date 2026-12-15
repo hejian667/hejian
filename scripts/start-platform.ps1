@@ -139,13 +139,21 @@ try {
         }
     }
 
-    if ($null -eq $port) {
+    $launchServer = $null -eq $port
+    if ($launchServer) {
         $port = $freePort
         if ($null -eq $port) {
             Show-LauncherMessage "默认端口 8000 至 8010 和演示端口 8870 均无法使用。请释放端口后重新启动。"
             exit 1
         }
+    }
 
+    $localServicesScript = Join-Path $PSScriptRoot "start-local-services.ps1"
+    if (Test-Path -LiteralPath $localServicesScript -PathType Leaf) {
+        & $localServicesScript
+    }
+
+    if ($launchServer) {
         [void](New-Item -ItemType Directory -Path $logDirectory -Force)
         $stdout = Join-Path $logDirectory "server-$port-out.log"
         $stderr = Join-Path $logDirectory "server-$port-err.log"
