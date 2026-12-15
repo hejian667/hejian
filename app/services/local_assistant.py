@@ -66,20 +66,41 @@ def _retrieval_query(turn: AssistantExchange, history: list[AssistantExchange]) 
 
 def _diagnosis_from_photo(photo: bytes) -> Diagnosis:
     result = disease_service.diagnose(photo)
+    model_type = result.get("model_type", "classification")
     top3 = [
         LeafCandidate(**item, name=disease_service.label_name(item["label"]))
         for item in result["top3"]
     ]
-    return Diagnosis(
-        suspect=top3[0].label,
-        top3=top3,
-        heatmap_base64=result["heatmap_base64"] or None,
-        severity="无法判断",
-        confidence=None,
-        evidence=(
+    suspect = top3[0].label if top3 else "未检出模型支持的病害类别"
+    if model_type == "detection":
+        evidence = (
+            f"YOLOv8n 在照片中定位到 {len(result['detections'])} 个候选框。"
+            "检测框表示模型定位结果，不代表真实病斑面积或病情轻重。"
+            if top3 else
+            "照片中未检出 PlantTom 已训练的番茄病害类别。未检出不代表植株健康，也不适用于其他作物。"
+        )
+        heatmap_base64 = None
+        visualization_base64 = result.get("visualization_base64")
+    else:
+        evidence = (
             f"Grad-CAM 高响应区域占画面的 {result['lesion_ratio']:.1%}。"
             "热力图显示模型关注的位置，无法据此判断病斑面积或病情轻重。"
+        )
+        heatmap_base64 = result["heatmap_base64"] or None
+        visualization_base64 = None
+    return Diagnosis(
+        model_type=model_type,
+        visualization_kind=result.get(
+            "visualization_kind",
+            "detection" if model_type == "detection" else "gradcam",
         ),
+        suspect=suspect,
+        top3=top3,
+        heatmap_base64=heatmap_base64,
+        visualization_base64=visualization_base64,
+        severity="无法判断",
+        confidence=None,
+        evidence=evidence,
         agricultural_control=["请检查整株、叶片正反面和田间分布，记录症状变化。"],
         chemical_control=["单张照片不能作为用药依据。确诊后按当地有效登记标签选择药剂并遵守安全间隔期。"],
         precautions=["分类结果仅供初筛，必要时请植保人员复核。"],

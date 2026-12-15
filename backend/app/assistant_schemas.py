@@ -104,11 +104,14 @@ class LeafCandidate(BaseModel):
 class Diagnosis(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    model_type: Literal["classification", "detection"] = "classification"
+    visualization_kind: Literal["gradcam", "detection"] = "gradcam"
     suspect: ShortText
     severity: Literal["轻度", "中度", "重度", "无法判断"]
     confidence: Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)] | None
     evidence: FindingText
     top3: list[LeafCandidate] = Field(default_factory=list, max_length=3)
+    visualization_base64: str | None = Field(default=None, max_length=262144)
     heatmap_base64: str | None = Field(default=None, max_length=262144)
     agricultural_control: list[FindingText] = Field(min_length=1, max_length=6)
     chemical_control: list[FindingText] = Field(min_length=1, max_length=6)

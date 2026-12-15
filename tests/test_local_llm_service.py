@@ -94,3 +94,94 @@ def test_vlm_retries_on_cpu_when_gpu_cannot_load(tmp_path, monkeypatch):
     assert state["requested_device"] == "GPU"
     assert state["active_device"] == "CPU"
     assert "GPU 加载失败" in state["fallback_reason"]
+
+
+def test_indexed_gpu_prefers_nvidia_device(tmp_path, monkeypatch):
+    for filename in ("openvino_language_model.xml", "openvino_language_model.bin", "tokenizer_config.json"):
+        (tmp_path / filename).write_text("local-test-artifact", encoding="utf-8")
+    monkeypatch.setattr(local_llm_service, "MODEL_PATH", tmp_path)
+    monkeypatch.setattr(local_llm_service, "REQUESTED_DEVICE", "GPU")
+    for name in ("_PIPELINE", "_PIPELINE_KIND", "_ACTIVE_DEVICE", "_DEVICE_FALLBACK_REASON"):
+        monkeypatch.setattr(local_llm_service, name, None)
+
+    attempts = []
+    device_names = {
+        "GPU.0": "Intel(R) Graphics",
+        "GPU.1": "NVIDIA GeForce RTX 5060 Laptop GPU",
+    }
+
+    class FakeCore:
+        available_devices = ["CPU", "GPU.0", "GPU.1", "NPU"]
+
+        def get_property(self, device, _property):
+            return device_names[device]
+
+    class FakeVLM:
+        def __init__(self, _path, device):
+            attempts.append(device)
+            if device != "GPU.1":
+                raise RuntimeError("Only the NVIDIA GPU succeeds in this test")
+
+        def generate(self, prompt, *, generation_config):
+            assert generation_config.do_sample is False
+            return SimpleNamespace(texts=[prompt])
+
+    openvino = ModuleType("openvino")
+    openvino.Core = FakeCore
+    openvino_genai = ModuleType("openvino_genai")
+    openvino_genai.VLMPipeline = FakeVLM
+    openvino_genai.GenerationConfig = SimpleNamespace
+    monkeypatch.setitem(__import__("sys").modules, "openvino", openvino)
+    monkeypatch.setitem(__import__("sys").modules, "openvino_genai", openvino_genai)
+
+    assert local_llm_service.generate("本地问答") == "本地问答"
+    assert attempts == ["GPU.1"]
+    state = local_llm_service.status()
+    assert state["requested_device"] == "GPU"
+    assert state["active_device"] == "GPU.1"
+    assert state["fallback_reason"] is None
+
+
+def test_indexed_gpu_fallback_reports_failed_nvidia_device(tmp_path, monkeypatch):
+    for filename in ("openvino_language_model.xml", "openvino_language_model.bin", "tokenizer_config.json"):
+        (tmp_path / filename).write_text("local-test-artifact", encoding="utf-8")
+    monkeypatch.setattr(local_llm_service, "MODEL_PATH", tmp_path)
+    monkeypatch.setattr(local_llm_service, "REQUESTED_DEVICE", "GPU")
+    for name in ("_PIPELINE", "_PIPELINE_KIND", "_ACTIVE_DEVICE", "_DEVICE_FALLBACK_REASON"):
+        monkeypatch.setattr(local_llm_service, name, None)
+
+    attempts = []
+    device_names = {
+        "GPU.0": "Intel(R) Graphics",
+        "GPU.1": "NVIDIA GeForce RTX 5060 Laptop GPU",
+    }
+
+    class FakeCore:
+        available_devices = ["CPU", "GPU.0", "GPU.1"]
+
+        def get_property(self, device, _property):
+            return device_names[device]
+
+    class FakeVLM:
+        def __init__(self, _path, device):
+            attempts.append(device)
+            if device == "GPU.1":
+                raise RuntimeError("mock NVIDIA GPU failure")
+
+        def generate(self, prompt, *, generation_config):
+            assert generation_config.do_sample is False
+            return SimpleNamespace(texts=[prompt])
+
+    openvino = ModuleType("openvino")
+    openvino.Core = FakeCore
+    openvino_genai = ModuleType("openvino_genai")
+    openvino_genai.VLMPipeline = FakeVLM
+    openvino_genai.GenerationConfig = SimpleNamespace
+    monkeypatch.setitem(__import__("sys").modules, "openvino", openvino)
+    monkeypatch.setitem(__import__("sys").modules, "openvino_genai", openvino_genai)
+
+    assert local_llm_service.generate("本地问答") == "本地问答"
+    assert attempts == ["GPU.1", "GPU.0"]
+    state = local_llm_service.status()
+    assert state["active_device"] == "GPU.0"
+    assert state["fallback_reason"] == "GPU.1 加载失败，已切换设备"
